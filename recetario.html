@@ -1078,7 +1078,7 @@ async function enviarAlPaciente() {
   const cuerpo = construirMensajeCorto(q);
   const asunto = 'Cotización ' + q.numero + ' - Hospital Militar';
   abrirEnlace('mailto:' + q.pacienteEmail + '?cc=' + NICOLE_EMAIL + '&subject=' + encodeURIComponent(asunto) + '&body=' + encodeURIComponent(cuerpo));
-  state.notifMsg = 'Se abrió tu correo con el link de la cotización, el paciente como destinatario y Nicole en copia (CC). Solo revisa y presiona enviar.';
+  state.notifMsg = 'Se abrió tu correo con el link de la cotización, el paciente como destinatario y Valesca en copia (CC). Solo revisa y presiona enviar.';
   renderCompartir();
 }
 async function enviarAlPacienteWhatsapp() {
@@ -1088,7 +1088,7 @@ async function enviarAlPacienteWhatsapp() {
   await actualizarEstadoActivo('Enviada al paciente');
   const texto = construirMensajeCorto(q);
   abrirEnlace('https://wa.me/569' + q.pacienteWhatsapp + '?text=' + encodeURIComponent(texto));
-  state.notifMsg = 'Se abrió WhatsApp con el link de la cotización para el paciente. WhatsApp no permite copiar a Nicole automáticamente — avísale aparte con los botones de abajo si usas este canal.';
+  state.notifMsg = 'Se abrió WhatsApp con el link de la cotización para el paciente. WhatsApp no permite copiar a Valesca automáticamente — avísale aparte con los botones de abajo si usas este canal.';
   renderCompartir();
 }
 async function enviarAutomaticamente() {
@@ -1181,7 +1181,7 @@ function renderCompartir() {
         '<div class="link-box"><span>' + esc(q.link) + '</span>' +
           '<button class="btn-copy" onclick="copiar(\'' + q.link.replace(/'/g,"\\'") + '\', \'enlace\', this)">📋 Copiar</button></div>' +
         '<p class="hint" style="margin-bottom:16px;">Este link abre para tu paciente el detalle completo de su cotización y las formas de pago, listo para que pague.</p>' +
-        (q.dbError ? '<div style="text-align:left;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px 12px;margin-bottom:14px;font-size:11px;color:#991b1b;word-break:break-word;"><strong>Aviso técnico (no afecta el link del paciente):</strong> no se guardó en el panel de Nicole/Admin. Detalle: ' + esc(q.dbError) + '</div>' : '') +
+        (q.dbError ? '<div style="text-align:left;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px 12px;margin-bottom:14px;font-size:11px;color:#991b1b;word-break:break-word;"><strong>Aviso técnico (no afecta el link del paciente):</strong> no se guardó en el panel de Valesca/Admin. Detalle: ' + esc(q.dbError) + '</div>' : '') +
         msgsHtml +
         '<div class="send-buttons">' +
           '<button class="btn-solid-red" onclick="enviarAutomaticamente()"' + (state.enviandoAuto ? ' disabled' : '') + '>' +
@@ -1189,7 +1189,7 @@ function renderCompartir() {
           '</button>' +
         '</div>' +
         '<div class="send-buttons" style="margin-top:6px;">' +
-          '<button class="btn-outline" onclick="enviarAlPaciente()">✉️ Por correo (manual, copia a Nicole)</button>' +
+          '<button class="btn-outline" onclick="enviarAlPaciente()">✉️ Por correo (manual, copia a Valesca)</button>' +
           '<button class="btn-outline" onclick="enviarAlPacienteWhatsapp()">💬 Por WhatsApp</button>' +
         '</div>' +
         '<p class="hint">El envío automático llega directo al paciente sin depender de tu correo o celular. Los botones manuales quedan como respaldo si lo prefieres.</p>' +

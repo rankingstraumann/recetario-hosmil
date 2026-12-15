@@ -448,10 +448,10 @@ let matrizEjecutarCambioError = '';
 function institucionInfo(inst) {
   const s = (inst || '').toUpperCase();
   if (s.indexOf('TEMUCO') !== -1) return { label: 'U Mayor Temuco', color: '#fdf4ff;color:#a21caf', despacho: 'U. Mayor Temuco — Avenida Alemania 0281, 2° piso, Odontología, Temuco', responsable: 'Bethania', codigo: 'UMAYORT' };
-  if (s.indexOf('UNAB') !== -1) return { label: 'UNAB Stgo', color: '#eff6ff;color:#1d4ed8', despacho: 'UNAB Santiago — Echaurren 237', responsable: 'Nicole', codigo: 'UNAB' };
+  if (s.indexOf('UNAB') !== -1) return { label: 'UNAB Stgo', color: '#eff6ff;color:#1d4ed8', despacho: 'UNAB Santiago — Echaurren 237', responsable: 'Valesca', codigo: 'UNAB' };
   if (s.indexOf('UDP') !== -1) return { label: 'UDP Stgo', color: '#f5f3ff;color:#6d28d9', despacho: 'UDP Santiago — Av. Ejército Libertador 219', responsable: 'Carla', codigo: 'UDP' };
-  if (s.indexOf('MAYOR') !== -1) return { label: 'U Mayor Stgo', color: '#fdf4ff;color:#a21caf', despacho: 'U. Mayor Santiago — Av. Libertador Bernardo O\'Higgins 2013', responsable: 'Nicole', codigo: 'UMAYOR' };
-  if (s.indexOf('HOSMIL') !== -1) return { label: 'HOSMIL', color: '#fef2f2;color:#991b1b', despacho: 'Hospital Militar (HOSMIL)', responsable: 'Nicole', codigo: 'HOSMIL' };
+  if (s.indexOf('MAYOR') !== -1) return { label: 'U Mayor Stgo', color: '#fdf4ff;color:#a21caf', despacho: 'U. Mayor Santiago — Av. Libertador Bernardo O\'Higgins 2013', responsable: 'Valesca', codigo: 'UMAYOR' };
+  if (s.indexOf('HOSMIL') !== -1) return { label: 'HOSMIL', color: '#fef2f2;color:#991b1b', despacho: 'Hospital Militar (HOSMIL)', responsable: 'Valesca', codigo: 'HOSMIL' };
   // HOTFIX -- ARMADA. Cubre 'ARMADA', 'CENTRAL ODONT...' (con o sin tilde en
   // la O de ODONTOLÓGICA, ya que .toUpperCase() preserva tildes) y
   // 'CENTRALODONTOLOGICA' sin espacio. Dato real confirmado en produccion:
@@ -460,7 +460,7 @@ function institucionInfo(inst) {
     return { label: 'ARMADA', color: '#f0fdf4;color:#166534', despacho: 'Central Odontológica Armada', responsable: 'Catalina', codigo: 'ARMADA' };
   }
   if (s.indexOf('POLICIA DE INVESTIGACIONES') !== -1 || s.indexOf('POLICÍA DE INVESTIGACIONES') !== -1 || s.indexOf('PDI') !== -1) {
-    return { label: 'PDI', color: '#ecfdf5;color:#047857', despacho: 'Dirección del paciente', responsable: 'Nicole', codigo: 'PDI' };
+    return { label: 'PDI', color: '#ecfdf5;color:#047857', despacho: 'Dirección del paciente', responsable: 'Valesca', codigo: 'PDI' };
   }
   return { label: inst || '-', color: '#f4f4f5;color:#3f3f46', despacho: inst || '-', responsable: '-', codigo: '' };
 }

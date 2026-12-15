@@ -1013,7 +1013,7 @@ function renderCompartir() {
         '<div class="link-box"><span>' + esc(q.link) + '</span>' +
           '<button class="btn-copy" onclick="copiar(\'' + q.link.replace(/'/g,"\\'") + '\', \'enlace\', this)">📋 Copiar</button></div>' +
         '<p class="hint" style="margin-bottom:16px;">Este link abre para tu paciente el detalle completo de su cotización y las formas de pago, listo para que pague.</p>' +
-        (q.dbError ? '<div style="text-align:left;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px 12px;margin-bottom:14px;font-size:11px;color:#991b1b;word-break:break-word;"><strong>Aviso técnico (no afecta el link del paciente):</strong> no se guardó en el panel de Nicole/Admin. Detalle: ' + esc(q.dbError) + '</div>' : '') +
+        (q.dbError ? '<div style="text-align:left;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px 12px;margin-bottom:14px;font-size:11px;color:#991b1b;word-break:break-word;"><strong>Aviso técnico (no afecta el link del paciente):</strong> no se guardó en el panel de Bethania/Admin. Detalle: ' + esc(q.dbError) + '</div>' : '') +
         msgsHtml +
         '<div class="send-buttons">' +
           '<button class="btn-solid-red" onclick="enviarAutomaticamente()"' + (state.enviandoAuto ? ' disabled' : '') + '>' +

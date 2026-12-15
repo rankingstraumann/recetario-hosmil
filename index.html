@@ -168,7 +168,7 @@ function institucionCodigo(inst) {
 function responsableDeInstitucion(inst) {
   var s = (inst || '').toUpperCase();
   if (s.indexOf('UDP') !== -1) return { nombre: 'Carla', email: 'carla.monares.ext@straumann.com', whatsapp: '56968611907' };
-  return { nombre: 'Nicole', email: 'valesca.neira@straumann.com', whatsapp: '56947943058' };
+  return { nombre: 'Valesca', email: 'valesca.neira@straumann.com', whatsapp: '56947943058' };
 }
 
 var currentQuote = null;
@@ -252,7 +252,8 @@ async function avisarPagoRecibido(canal) {
   var q = currentQuote; if (!q) return;
   var resp = responsableDeInstitucion(q.institucion);
   var resumen = q.items.map(function (it) { return '• ' + it.codigo + ' x' + it.cantidad; }).join('\n');
-  var cuerpo = 'Hola ' + resp.nombre + ', el paciente ' + q.paciente + ' (cotización ' + q.numero + ', ' + q.institucion + ') ya realizó el pago.\n\n' +
+  var saludo = canal === 'correo' ? 'Hola, equipo de Cobranza' : 'Hola ' + resp.nombre;
+  var cuerpo = saludo + ', el paciente ' + q.paciente + ' (cotización ' + q.numero + ', ' + q.institucion + ') ya realizó el pago.\n\n' +
     'Doctor: ' + q.doctor + '\nTotal: ' + fmt(q.total) + '\n\nProductos:\n' + resumen + '\n\nAdjunto/reenvío el comprobante de pago para que puedas ingresar el pedido. Saludos.';
 
   if (currentToken) {
@@ -260,11 +261,11 @@ async function avisarPagoRecibido(canal) {
   }
 
   if (canal === 'correo') {
-    window.open('mailto:' + resp.email + '?subject=' + encodeURIComponent('Pago recibido - Cotización ' + q.numero) + '&body=' + encodeURIComponent(cuerpo), '_blank');
+    window.open('mailto:cobranza.cl@straumann.com?cc=' + resp.email + '&subject=' + encodeURIComponent('Pago recibido - Cotización ' + q.numero) + '&body=' + encodeURIComponent(cuerpo), '_blank');
   } else {
     window.open('https://wa.me/' + resp.whatsapp + '?text=' + encodeURIComponent(cuerpo), '_blank');
   }
-  document.getElementById('pago-msg').innerHTML = '<div class="msg-success">✅ Aviso enviado a ' + resp.nombre + '.</div>';
+  document.getElementById('pago-msg').innerHTML = (canal === 'correo' ? '<div class="msg-success">✅ Aviso enviado a Cobranza, con copia a ' + resp.nombre + '.</div>' : '<div class="msg-success">✅ Aviso enviado a ' + resp.nombre + '.</div>');
 }
 
 function render(q) {
