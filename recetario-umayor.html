@@ -272,9 +272,18 @@ async function cargarCatalogoMaestro() {
   }
 
   try {
-    const { data, error } = await sb.rpc('obtener_catalogo_institucion', { p_institucion_codigo: 'UMAYOR' });
-
-    if (error) throw error;
+    // PostgREST limita las filas por respuesta. Cargar todas las páginas antes de sustituir el fallback.
+    const data = [];
+    const tamPagina = 500;
+    for (let inicio = 0; ; inicio += tamPagina) {
+      const { data: pagina, error } = await sb.rpc('obtener_catalogo_institucion', { p_institucion_codigo: 'UMAYOR' })
+        .order('codigo').order('familia').order('descripcion').order('marca').order('precioLista').order('precioFinal')
+        .range(inicio, inicio + tamPagina - 1);
+      if (error) throw error;
+      if (!Array.isArray(pagina)) throw new Error('Página de catálogo inválida');
+      data.push.apply(data, pagina);
+      if (pagina.length < tamPagina) break;
+    }
     if (!Array.isArray(data) || data.length === 0) {
       throw new Error('Catálogo maestro devolvió una lista vacía');
     }
