@@ -50,6 +50,10 @@
   .search-row input { flex:1; min-width:200px; }
   .search-row select { width:auto; min-width:160px; }
 
+  .marca-toggle { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; background:#f4f4f5; border-radius:10px; padding:4px; }
+  .marca-btn { flex:1 1 132px; border:none; background:none; padding:9px 12px; font-size:13px; font-weight:700; border-radius:8px; cursor:pointer; color:#71717a; }
+  .marca-btn.active { background:#fff; color:var(--red); box-shadow:0 1px 3px rgba(0,0,0,0.12); }
+
   .fam-title { font-size:11px; font-weight:700; letter-spacing:0.04em; color:#a1a1aa; text-transform:uppercase; margin:14px 0 8px; }
   .fam-title:first-child { margin-top:0; }
   .prod-row { display:flex; flex-direction:column; gap:8px; border:1px solid #f4f4f5; border-radius:10px; padding:10px 12px; margin-bottom:6px; }
@@ -164,10 +168,15 @@
 
       <div class="card">
         <h2>Recetario digital Neodent</h2>
+        <div class="marca-toggle" id="marca-toggle">
+          <button type="button" class="marca-btn" data-marca="Neodent" aria-pressed="true">Neodent</button>
+          <button type="button" class="marca-btn" data-marca="HelixShort" aria-pressed="false">Neodent Helix Short</button>
+        </div>
         <div class="search-row">
           <input type="text" id="f-search" placeholder="Buscar por código o descripción (ej: 140.943, Ø 4.0 x 10)">
           <select id="f-familia"></select>
         </div>
+        <p id="hs-catalog-status" hidden style="font-size:12px;color:#71717a;margin:0 0 8px;"></p>
         <div id="product-list" style="max-height:60vh; overflow-y:auto; padding-right:4px;"></div>
       </div>
     </section>
@@ -378,6 +387,7 @@ async function cargarCatalogoMaestro() {
 
     PRODUCTS.length = 0;
     PRODUCTS.push.apply(PRODUCTS, nuevos);
+    if (state.helixShortActivo) renderFamiliaSelect();
     renderProductList();
 
     console.info('[catalogoMaestro] ACTIVO — ' + nuevos.length + ' productos cargados desde catálogo maestro.');
@@ -389,11 +399,19 @@ async function cargarCatalogoMaestro() {
 // Regla de negocio: por cada implante (ACQUA o NEOPOROS) debe ir 1 tapa de cierre o
 // pilar de cicatrización al 99% de descuento (sobre precio de lista). Si faltan, se
 // autocompleta con 117.021. Si sobran, el excedente queda a precio normal.
-const CIERRE_CODES = ['106.207','106.208','106.209','106.210','106.211','106.212','106.213','106.214','106.215','106.216','106.217','106.218','117.021','117.022'];
+// Conexión HS: crédito independiente de GM. Solo referencias oficiales.
+const HS_IMPLANT_CODES = ["140.1066","140.1067","140.1068","140.1069","140.1070","140.1071","140.1072","140.1073","140.1074","140.1075","140.1076","140.1077","140.1078","140.1079","140.1080","140.1081","140.1082","140.1083","140.1084","140.1085"];
+const HS_CIERRE_CODES = ['117.025','106.270','106.273'];
+const HS_DEFAULT_CIERRE = '117.025';
+const CIERRE_CODES = ['106.207','106.208','106.209','106.210','106.211','106.212','106.213','106.214','106.215','106.216','106.217','106.218','117.021','117.022'].concat(HS_CIERRE_CODES);
 const CIERRE_DEFAULT_CODE = '117.021';
 const DESCUENTO_CIERRE = 0.99;
 
+// Referencias del catálogo oficial Neodent Helix Short; filtro de vista, no familia comercial.
+const HELIX_SHORT_CODES = new Set(["101.020","101.092","101.108","102.245","102.246","102.247","102.248","103.597","103.598","103.599","103.600","103.601","103.602","103.603","103.604","103.605","103.606","103.607","103.608","103.621","104.050","104.058","104.060","104.072","105.132","105.133","105.134","105.135","105.136","105.137","105.146","105.153","105.154","105.155","106.268","106.270","106.273","108.176","108.218","108.223","108.224","108.225","108.226","110.317","110.318","115.291","115.292","115.293","115.294","115.295","115.296","115.297","115.298","115.299","116.269","116.270","116.296","116.297","116.298","117.025","118.301","118.302","118.303","118.325","118.327","118.382","118.383","118.384","118.385","118.386","118.387","118.388","118.389","118.390","123.008","125.181","125.182","125.183","125.184","125.185","125.186","125.187","125.188","125.189","125.190","125.191","125.192","128.037","128.038","128.039","135.424","135.425","135.426","135.427","135.428","135.429","135.430","135.431","140.1066","140.1067","140.1068","140.1069","140.1070","140.1071","140.1072","140.1073","140.1074","140.1075","140.1076","140.1077","140.1078","140.1079","140.1080","140.1081","140.1082","140.1083","140.1084","140.1085","2010.101-NOV","2010.701-NOV","2010.702-NOV","2010.703-NOV","2010.710-NOV","2010.711-NOV","2010.712-NOV","2010.713-NOV","2010.714-NOV","2010.715-NOV","2010.720-NOV","2010.721-NOV","2010.722-NOV","2010.723-NOV","2010.724-NOV","2010.725-NOV","2010.731-NOV","2010.741-NOV","2010.751-NOV"]);
+function esReferenciaHelixShort(p) { return HELIX_SHORT_CODES.has(p.codigo) && ['ACQUA', 'TAPAS - CICATRIZADORES', 'BASES DE TITANIO', 'REHABILITACIÓN', 'INSTRUMENTAL'].includes(p.familia); }
 const state = {
+  helixShortActivo: false,
   cart: {},
   paciente: '', rut: '', pacienteEmail: '', pacienteWhatsapp: '', pacienteDireccion: '',
   doctorSel: '', doctorOtro: '', obs: '', fechaCirugia: '',
@@ -472,7 +490,9 @@ function fallbackCopy(value, cb) {
   } catch (e) { cb(false); }
 }
 
-function familiasDisponibles() { return FAMILIA_ORDEN.filter(f => PRODUCTS.some(p => p.familia === f)); }
+function familiasDisponibles() {
+  if (state.helixShortActivo) return FAMILIA_ORDEN.concat('INSTRUMENTAL').filter(f => PRODUCTS.some(p => esReferenciaHelixShort(p) && p.familia === f));
+  return FAMILIA_ORDEN.filter(f => PRODUCTS.some(p => p.familia === f)); }
 function normalizarTextoBusqueda(texto) {
   if (!texto) return '';
   return texto
@@ -524,6 +544,12 @@ function coincideTodosLosTerminos(producto, textoBusquedaOriginal) {
 }
 
 function productosFiltrados() {
+  if (state.helixShortActivo) {
+    const q = state.search.trim().toLowerCase();
+    return PRODUCTS.filter(function(p) {
+      return esReferenciaHelixShort(p) && (state.familiaFiltro === 'Todas' || p.familia === state.familiaFiltro) && (!q || coincideTodosLosTerminos(p, state.search));
+    });
+  }
   // FASE 6.0J -- ya no hace falta filtrar productos ocultos aqui: cuando el
   // catalogo maestro carga con exito (cargarCatalogoMaestro()), PRODUCTS ya
   // viene excluyendo del lado del servidor los productos con exclusion
@@ -559,12 +585,20 @@ function cartItemsList() {
 function totalCarrito() { return cartItemsList().reduce(function (s, it) { return s + it.precioFinal * it.cantidad; }, 0); }
 function totalItemsCarrito() { return cartItemsList().reduce(function (s, it) { return s + it.cantidad; }, 0); }
 
+// Si falta la tapa HS requerida, no se debe generar una cotización incompleta.
+function faltaCierreHelixShort() {
+  const items = cartItemsList();
+  const implantes = items.reduce((n, it) => n + (HS_IMPLANT_CODES.includes(it.codigo) ? it.cantidad : 0), 0);
+  const cierres = items.reduce((n, it) => n + (HS_CIERRE_CODES.includes(it.codigo) ? it.cantidad : 0), 0);
+  return implantes > cierres && !PRODUCTS.some(p => p.codigo === HS_DEFAULT_CIERRE && p.familia === 'TAPAS - CICATRIZADORES');
+}
 function construirLineasCotizacion() {
   const rawItems = cartItemsList();
-  let implantUnits = 0;
-  rawItems.forEach(function (it) { if (it.familia === 'ACQUA' || it.familia === 'NEOPOROS') implantUnits += it.cantidad; });
-
-  let creditoRestante = implantUnits;
+  let creditoRestante = 0, creditoHS = 0;
+  rawItems.forEach(function (it) {
+    if (HS_IMPLANT_CODES.includes(it.codigo)) creditoHS += it.cantidad;
+    else if (it.familia === 'ACQUA' || it.familia === 'NEOPOROS') creditoRestante += it.cantidad;
+  });
   const lineas = [];
 
   rawItems.forEach(function (it) {
@@ -572,9 +606,11 @@ function construirLineasCotizacion() {
       lineas.push({ codigo: it.codigo, descripcion: it.descripcion, cantidad: it.cantidad, precioUnitario: it.precioFinal, subtotal: it.precioFinal * it.cantidad, especial: false, precioLista: it.precioLista, descuento: it.descuento });
       return;
     }
-    const conDescuento = Math.min(it.cantidad, creditoRestante);
+    const cierreHS = HS_CIERRE_CODES.includes(it.codigo);
+    const conDescuento = Math.min(it.cantidad, cierreHS ? creditoHS : creditoRestante);
     const sinDescuento = it.cantidad - conDescuento;
-    creditoRestante -= conDescuento;
+    if (cierreHS) creditoHS -= conDescuento;
+    else creditoRestante -= conDescuento;
     if (conDescuento > 0) {
       const precioEspecial = Math.round(it.precioLista * (1 - DESCUENTO_CIERRE));
       lineas.push({ codigo: it.codigo, descripcion: it.descripcion + ' (precio especial por implante)', cantidad: conDescuento, precioUnitario: precioEspecial, subtotal: precioEspecial * conDescuento, especial: true, precioLista: it.precioLista, descuento: DESCUENTO_CIERRE });
@@ -589,6 +625,14 @@ function construirLineasCotizacion() {
     if (def) {
       const precioEspecial = Math.round(def.precioLista * (1 - DESCUENTO_CIERRE));
       lineas.push({ codigo: def.codigo, descripcion: def.descripcion + ' (agregado automático por implante)', cantidad: creditoRestante, precioUnitario: precioEspecial, subtotal: precioEspecial * creditoRestante, especial: true, auto: true, precioLista: def.precioLista, descuento: DESCUENTO_CIERRE });
+    }
+  }
+
+  if (creditoHS > 0) {
+    const def = PRODUCTS.find(function (p) { return p.codigo === HS_DEFAULT_CIERRE; });
+    if (def) {
+      const precioEspecial = Math.round(def.precioLista * (1 - DESCUENTO_CIERRE));
+      lineas.push({ codigo: def.codigo, descripcion: def.descripcion + ' (agregado automático por implante)', cantidad: creditoHS, precioUnitario: precioEspecial, subtotal: precioEspecial * creditoHS, especial: true, auto: true, precioLista: def.precioLista, descuento: DESCUENTO_CIERRE });
     }
   }
 
@@ -796,6 +840,10 @@ function actualizarResultadosProfesionalDom() {
 }
 
 function renderProductList() {
+  const hsStatus = document.getElementById('hs-catalog-status');
+  const hsDisponibles = state.helixShortActivo ? PRODUCTS.filter(esReferenciaHelixShort).length : 0;
+  hsStatus.hidden = !state.helixShortActivo || hsDisponibles >= HELIX_SHORT_CODES.size;
+  hsStatus.textContent = hsStatus.hidden ? '' : 'Catálogo parcial de Helix Short: ' + hsDisponibles + ' de ' + HELIX_SHORT_CODES.size + ' referencias disponibles.';
   const filtered = productosFiltrados();
   const grouped = agruparPorFamilia(filtered);
   const el = document.getElementById('product-list');
@@ -878,13 +926,13 @@ function renderCart() {
     grupos.forEach(function (g) {
       const totalQty = g.especialQty + g.normalQty;
       const totalSub = g.especialSubtotal + g.normalSubtotal;
-      let badge = g.auto ? '<span class="rule-badge">AGREGADO AUTO · 99% DTO</span>' : '<span class="rule-badge">99% DTO</span>';
+      let badge = g.auto ? '<span class="rule-badge">AGREGADO AUTO · 99% DTO</span>' : ((g.especialQty > 0 || !HS_CIERRE_CODES.includes(g.codigo)) ? '<span class="rule-badge">99% DTO</span>' : '');
       let desglose = '';
       if (g.especialQty > 0 && g.normalQty > 0) {
         desglose = '<div style="font-size:10px;color:#92400e;margin-top:2px;">' + g.especialQty + ' al 99% dto + ' + g.normalQty + ' a precio normal</div>';
       }
       let controles = '';
-      if (!g.auto) {
+      if (!g.auto || (HS_CIERRE_CODES.includes(g.codigo) && (state.cart[g.codigo] || 0) > 0)) {
         const totalEnCarrito = state.cart[g.codigo] || 0;
         controles = '<div class="qty-stepper">' +
           '<button onclick="setQty(\'' + g.codigo + '\', ' + (totalEnCarrito - 1) + ')">−</button>' +
@@ -923,7 +971,8 @@ function renderCart() {
   msgsEl.innerHTML = msgsHtml;
 
   const btn = document.getElementById('btn-generar');
-  btn.disabled = state.savingQuote;
+  if (faltaCierreHelixShort()) msgsEl.innerHTML += '<div class="msg-error">No está disponible la tapa Helix Short 117.025. Actualiza el catálogo antes de generar la cotización.</div>';
+  btn.disabled = state.savingQuote || faltaCierreHelixShort();
   btn.textContent = state.savingQuote ? 'Generando...' : 'Generar cotización';
 }
 
@@ -942,6 +991,7 @@ function renderFloating() {
 }
 
 async function generarCotizacion() {
+  if (faltaCierreHelixShort()) { state.errorMsg = 'No está disponible el cierre Helix Short correspondiente.'; renderCart(); return; }
   const profesionalSel = state.profesionalSeleccionado;
   const doctorFinal = profesionalSel ? (profesionalSel.tratamiento + ' ' + profesionalSel.apellido) : state.doctorOtro.trim();
   if (cartItemsList().length === 0) {
@@ -997,7 +1047,7 @@ async function generarCotizacion() {
     });
   }
 
-  // Ítems especiales (regla 99% cierre Neodent — tapa automática 117.021) sin descuento institucional
+  // Ítems especiales (regla 99% cierre Neodent — tapa automática compatible GM o HS) sin descuento institucional
   const itemsEspeciales = lineasEspeciales.map(function(l) {
     return { codigo: l.codigo, descripcion: l.descripcion, cantidad: l.cantidad, precioFinal: l.precioUnitario, subtotal: l.subtotal, precioLista: l.precioLista };
   });
@@ -1138,7 +1188,9 @@ function limpiarFormulario() {
   state.fechaCirugia = ''; document.getElementById('f-fecha-cirugia').value = '';
   document.getElementById('f-consentimiento').checked = false;
   document.getElementById('f-search').value = '';
-  document.getElementById('f-familia').value = 'Todas';
+  state.helixShortActivo = false;
+  renderMarcaToggle();
+  renderFamiliaSelect();
 
   renderDoctorField();
   renderProductList();
@@ -1247,13 +1299,32 @@ document.getElementById('floating-btn').addEventListener('click', function(){
 });
 
 // Familia select (opciones generadas dinámicamente)
-(function initFamiliaSelect(){
+function renderFamiliaSelect(){
   const sel = document.getElementById('f-familia');
   let opts = '<option value="Todas">Todas</option>';
-  familiasDisponibles().forEach(function(f){ opts += '<option value="' + esc(f) + '">' + esc(f) + '</option>'; });
+  familiasDisponibles().forEach(function(f){ opts += '<option value="' + esc(f) + '"' + (state.familiaFiltro===f?' selected':'') + '>' + esc(f) + '</option>'; });
   sel.innerHTML = opts;
-  sel.addEventListener('change', function(e){ state.familiaFiltro = e.target.value; renderProductList(); });
-})();
+}
+document.getElementById('f-familia').addEventListener('change', function(e){ state.familiaFiltro = e.target.value; renderProductList(); });
+function renderMarcaToggle(){
+  document.querySelectorAll('.marca-btn').forEach(function(btn){
+    const activo = btn.getAttribute('data-marca') === (state.helixShortActivo ? 'HelixShort' : 'Neodent');
+    btn.classList.toggle('active', activo);
+    btn.setAttribute('aria-pressed', String(activo));
+  });
+}
+document.querySelectorAll('.marca-btn').forEach(function(btn){
+  btn.addEventListener('click', function(){
+    if (state.helixShortActivo !== (btn.getAttribute('data-marca') === 'HelixShort')) {
+      state.search = ''; document.getElementById('f-search').value = '';
+    }
+    state.helixShortActivo = btn.getAttribute('data-marca') === 'HelixShort';
+    state.familiaFiltro = 'Todas';
+    renderMarcaToggle(); renderFamiliaSelect(); renderProductList();
+  });
+});
+renderMarcaToggle();
+renderFamiliaSelect();
 
 renderDoctorField();
 renderProductList();
