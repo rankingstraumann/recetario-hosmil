@@ -167,6 +167,7 @@ function institucionCodigo(inst) {
 
 function responsableDeInstitucion(inst) {
   var s = (inst || '').toUpperCase();
+  if (s.indexOf('ARMADA') !== -1 || s.indexOf('CENTRAL ODONT') !== -1 || s.indexOf('CENTRALODONTOLOGICA') !== -1) return { nombre: 'Jessica', email: 'jessica.ortiz@straumann.com', whatsapp: '56921220177' };
   if (s.indexOf('UDP') !== -1) return { nombre: 'Carla', email: 'carla.monares.ext@straumann.com', whatsapp: '56968611907' };
   return { nombre: 'Valesca', email: 'valesca.neira@straumann.com', whatsapp: '56947943058' };
 }
