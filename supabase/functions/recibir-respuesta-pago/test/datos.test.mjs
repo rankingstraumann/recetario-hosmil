@@ -1,0 +1,13 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {camposPendientes,analizarDatosResueltos} from '../datos.ts';
+test('faltó numeración identifica únicamente numeración',()=>assert.deepEqual(camposPendientes('En la dirección del paciente faltó la numeración'),['numeracion']));
+test('falta dirección identifica dirección',()=>assert.deepEqual(camposPendientes('Falta dirección'),['direccion']));
+test('dato genérico no se resuelve por inferencia',()=>assert.deepEqual(camposPendientes('Información pendiente'),['sin_especificar']));
+for(const text of ['La numeración es 123.','Número de casa: 123','Hola,\n123\nSaludos','Confirmo numero de casa 123'])test('numeración inequívoca: '+text,()=>assert.deepEqual(analizarDatosResueltos(text,['numeracion']),{tipo:'resuelto',campos:['numeracion']}));
+test('dirección completa satisface dirección y numeración',()=>assert.deepEqual(analizarDatosResueltos('La dirección es Calle Ficticia 123',['direccion','numeracion']),{tipo:'resuelto',campos:['direccion','numeracion']}));
+test('valor antes de la declaración de dirección',()=>assert.deepEqual(analizarDatosResueltos('Hola, Calle Ficticia 123 es la dirección de despacho',['numeracion']),{tipo:'resuelto',campos:['numeracion']}));
+test('saludo sin coma inicial no descarta numeración informada',()=>assert.deepEqual(analizarDatosResueltos('Hola equipo Calle Ficticia 123, esa es la dirección de despacho',['numeracion']),{tipo:'resuelto',campos:['numeracion']}));
+test('número solo en declaración invertida no es dirección completa',()=>assert.deepEqual(analizarDatosResueltos('Hola, 123 es la dirección de despacho',['direccion']),{tipo:'revision'}));
+test('solo número no resuelve dirección completa',()=>assert.deepEqual(analizarDatosResueltos('123',['direccion']),{tipo:'revision'}));
+test('número no elimina dato desconocido',()=>assert.deepEqual(analizarDatosResueltos('123',['sin_especificar']),{tipo:'revision'}));
+for(const text of ['¿La numeración es 123?','No es el número 123','Si el número es 123','Falta confirmar número 123','Gracias','Contacto 987654321'])test('respuesta ambigua se revisa: '+text,()=>assert.deepEqual(analizarDatosResueltos(text,['numeracion']),{tipo:'revision'}));

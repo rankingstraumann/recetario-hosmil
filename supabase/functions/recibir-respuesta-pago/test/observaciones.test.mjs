@@ -1,0 +1,18 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {analizarCS,extraerTextoNuevo} from '../respuesta.ts';
+import {analizarRetencion} from '../retencion.ts';
+const cambio='Por favor liberar pedido si corresponde, se actualiza producto para despachar.\n47517212\n1234567890';
+test('código de producto no sustituye al SAP de diez dígitos',()=>assert.deepEqual(analizarCS(cambio),{tipo:'sap',valor:'1234567890'}));
+for(const n of ['12345678','12345678901','123456789012'])test('rechaza SAP de longitud '+n.length,()=>assert.notEqual(analizarCS('Pedido: '+n).tipo,'sap'));
+test('producto actualizado permite resolver solo BO',()=>assert.equal(analizarRetencion(cambio).accion,'resolver_bo'));
+for(const t of ['Si se actualiza producto para despachar.','No se actualiza producto para despachar.','Se actualiza producto para despachar si hay stock.'])test('no libera cambio condicionado: '+t,()=>assert.notEqual(analizarRetencion(t)?.accion,'resolver_bo'));
+test('BO explícito continúa bloqueando cambio',()=>assert.equal(analizarRetencion(cambio+'\nSigue en BO').accion,'retener'));
+const fin='Pedido quedara retenido a la espera de revisión del comprobante por parte de Cobranzas';
+test('espera ordinaria de Finanzas no abre incidencia adicional',()=>assert.equal(analizarRetencion(fin),null));
+test('mención Outlook CobranzasChile también es espera financiera',()=>assert.equal(analizarRetencion(fin.replace('Cobranzas','@.M.CL.CobranzasChile')),null));
+test('espera de Finanzas con BO conserva la objeción',()=>assert.deepEqual(analizarRetencion(fin+'\nProducto en BO').motivos,['bo']));
+test('espera de Finanzas con dirección faltante conserva la objeción',()=>assert.deepEqual(analizarRetencion(fin+'\nFalta dirección').motivos,['informacion_pendiente']));
+for(const t of ['En la dirección del paciente faltó la numeración.','Falta número de casa','Falta el número de casa del paciente','Dirección sin numeración','Domicilio pendiente de confirmar'])test('retiene dato faltante: '+t,()=>assert.ok(analizarRetencion(t)?.motivos?.includes('informacion_pendiente')));
+test('no inventa faltante negado',()=>assert.equal(analizarRetencion('No falta numeración en la dirección'),null));
+test('objeción citada antigua no retiene',()=>assert.equal(analizarRetencion(extraerTextoNuevo('Todo correcto\nDe: anterior\nPara: equipo\nFalta número de casa')),null));

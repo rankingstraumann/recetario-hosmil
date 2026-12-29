@@ -1,0 +1,10 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {analizarFinanzas,analizarCS,extraerTextoNuevo} from '../respuesta.ts';import {analizarRetencion} from '../retencion.ts';
+for(const s of ['Hola,\nLiberado\n[cid:imagen]\nSlds,','Pedido fue liberado.','Pedido ha sido liberado.'])test('liberación explícita: '+s,()=>assert.equal(analizarFinanzas(s).tipo,'finanzas'));
+for(const s of ['No fue liberado','¿Pedido fue liberado?','Pedido fue liberado si confirma el pago','Liberado\nPero falta revisar','Liberado 1111111111 y 2222222222'])test('no confirma ambigüedad: '+s,()=>assert.notEqual(analizarFinanzas(s).tipo,'finanzas'));
+test('Procesado con SAP explícito se reconoce',()=>assert.deepEqual(analizarCS('ID: 87654321\nProcesado: 1234567890\nAdjunto comprobante'),{tipo:'sap',valor:'1234567890'}));
+test('Procesado de ocho dígitos no es SAP',()=>assert.notEqual(analizarCS('Procesado: 12345678').tipo,'sap'));
+test('espera de revisión de comprobante con mención vacía no retiene',()=>assert.equal(analizarRetencion('Pedido ingresado 1234567890\nPedido quedara retenido a la espera de revisión del comprobante por parte de @'),null));
+for(const s of ['Pago rechazado','Comprobante rechazado','No liberar el pedido','Este pedido no salió retenido.\nDejo comprobante como respaldo.'])test('observación financiera retiene: '+s,()=>assert.equal(analizarFinanzas(s).tipo,'observacion_finanzas'));
+test('pregunta sobre rechazo no se aplica',()=>assert.equal(analizarFinanzas('¿Pago rechazado?').tipo,'ambigua'));
+test('rechazo citado no se aplica',()=>assert.notEqual(analizarFinanzas(extraerTextoNuevo('Gracias\nDe: finanzas\nPara: equipo\nPago rechazado')).tipo,'observacion_finanzas'));

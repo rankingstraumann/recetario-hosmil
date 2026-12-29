@@ -1662,6 +1662,7 @@ function renderDashboard() {
           '<select id="filtro-institucion"></select>' +
           '<select id="filtro-estado"></select>' +
           '<button class="btn-export" id="btn-seg-imp" onclick="segImpAlternar()">🎯 Seguimiento implantes</button>' +
+          (accesoSincronizarLiberados ? '<button class="btn-export" onclick="abrirSincronizacionLiberados()">Sincronizar pedidos liberados</button>' : '') +
           '<button class="btn-export" id="btn-exportar">📊 Exportar a Excel</button>' +
         '</div>' +
       '</div>' +
@@ -5999,6 +6000,8 @@ sb.auth.onAuthStateChange(function (event, session) {
     cargarMiPerfil().then(cargarCotizaciones);
   } else {
     miPerfil = null;
+    accesoSincronizarLiberados = false;
+    if (window.cerrarSincronizacionLiberados) window.cerrarSincronizacionLiberados();
     leadsLimpiar(); // COMPLEMENTO Leads Digital
     if (channel) { sb.removeChannel(channel); channel = null; }
     renderLogin();
@@ -6020,10 +6023,13 @@ async function cargarMiPerfil() {
     miPerfil = null;
   }
   await leadsCargarAcceso(); // COMPLEMENTO Leads Digital: decide la RPC is_lead_admin(); RLS lo refuerza
+  accesoSincronizarLiberados = false;
+  try { const r = await sb.rpc('pago_liberaciones_acceso'); accesoSincronizarLiberados = !r.error && r.data === true; } catch (_) {}
 }
 
 // Medición privada. La RPC verifica identidad en el servidor en cada llamada.
 let miCorreoMetricas = '', miIdMetricas = '';
+let accesoSincronizarLiberados = false;
 function puedeVerMisTiempos() {
   return miCorreoMetricas === 'daniel.jordan@straumann.com' && !!miIdMetricas && esSuperAdmin() && !esObservador();
 }
@@ -6137,5 +6143,6 @@ async function cargarNumeroPedidoSap(id) {
 }
 
 </script>
+<script src="liberados-ui.js"></script>
 </body>
 </html>

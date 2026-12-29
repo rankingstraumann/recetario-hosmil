@@ -1,0 +1,11 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
+import {readArchive} from '../archive.mjs';
+const fixture=name=>new Uint8Array(readFileSync(new URL('./fixtures/'+name,import.meta.url)));
+for(const name of ['stored.zip','deflated.zip'])test('ZIP '+name,()=>assert.match(readArchive(fixture(name),name),/117363487 se ha liberado/));
+for(const name of ['two-txt.zip','traversal.zip','no-txt.zip'])test('reject '+name,()=>assert.throws(()=>readArchive(fixture(name),name)));
+test('truncated archive',()=>assert.throws(()=>readArchive(fixture('deflated.zip').slice(0,-5),'chat.zip')));
+test('CRC corruption',()=>{const b=fixture('stored.zip');b[45]^=2;assert.throws(()=>readArchive(b,'chat.zip'));});
+test('ZIP bytes under TXT extension rejected',()=>assert.throws(()=>readArchive(fixture('stored.zip'),'chat.txt')));
+test('arbitrary extension rejected',()=>assert.throws(()=>readArchive(new TextEncoder().encode('hello'),'chat.exe')));
+test('TXT decoded directly',()=>assert.equal(readArchive(new TextEncoder().encode('hola'),'chat.txt'),'hola'));
+test('compressed size limit enforced',()=>assert.throws(()=>readArchive(new Uint8Array(5*1024*1024+1),'chat.zip')));
