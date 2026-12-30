@@ -10,7 +10,7 @@ Exportar el chat de WhatsApp sin multimedia, abrir Cotizaciones, seleccionar «S
 
 - Solo análisis determinista. El procesamiento operativo no usa IA ni API de WhatsApp. El importador procesa un archivo manual y no afirma autenticar criptográficamente sus autores.
 - Se conserva autor del aviso, fecha/hora en America/Santiago, hash del mensaje, hash del archivo, versión del parser, usuario importador, fecha de aplicación y resultado.
-- SAP de nueve y diez dígitos se mantiene como texto, sin coincidencias aproximadas. Coincidencias múltiples se rechazan; no se crean pedidos ni se sustituyen sus SAP desde el archivo.
+- SAP de exactamente 10 dígitos (prefijo 30) se mantiene como texto, sin coincidencias aproximadas. Coincidencias múltiples se rechazan; no se crean pedidos ni se sustituyen sus SAP desde el archivo.
 - Archivo repetido o el mismo mensaje presente en distintas exportaciones no duplica efectos ni eventos. Un archivo con excepciones puede cargarse nuevamente tras resolverlas; las operaciones aplicadas siguen deduplicadas.
 - Una cancelación jamás cancela automáticamente un pedido. Cualquier cancelación/contradicción requiere revisión, incluso si se cargó en un archivo anterior.
 - Solo una liberación inequívoca de un participante del grupo exclusivo de Cobranzas confirmado por el propietario puede actualizar un pedido exacto y elegible, pagado completamente y con asociación SAP anterior al aviso. No se retroceden facturados, logística, despachados, cerrados, anulados o eliminados.
@@ -24,9 +24,10 @@ Exportar el chat de WhatsApp sin multimedia, abrir Cotizaciones, seleccionar «S
 
 - `admin.html` y `liberados-ui.js`: acción integrada y resumen.
 - `supabase/functions/sincronizar-liberados`: lector ZIP/TXT, parser, validación de usuario y solicitud a RPC. Nuevo despliegue con verify_jwt=true y comprobación explícita de usuario.
-- `supabase/functions/recibir-respuesta-pago`: copia de la versión 13 activa, con ampliación exclusivamente de patrones SAP a nueve/diez dígitos; conserva Svix, autenticación del remitente, roles y retenciones. Su verify_jwt=false existente se conserva porque recibe el webhook firmado.
+- `supabase/functions/recibir-respuesta-pago`: regla SAP estricta (10 dígitos, prefijo 30) y reconocimiento separado de las incidencias de retención; conserva Svix, autenticación del remitente, roles y retenciones. Su verify_jwt=false existente se conserva porque recibe el webhook firmado.
 - `001_sincronizacion.sql`: permiso específico, autores identificados, lotes, resultados, deduplicación y RPC transaccional. Fuente manual claramente distinguida.
-- `002_sap_nueve_diez.sql`: formato y validadores existentes de asociación, sustitución y BO compatibles con nueve/diez dígitos.
+- `002_sap_nueve_diez.sql`: migración histórica anterior.
+- `003_sap_prefijo_30.sql`: formato estricto y validadores de asociación, sustitución, BO e importación; parser v2 conserva el hash de mensajes v1 para evitar duplicaciones.
 - `pruebas-db.sql`: pedidos y usuarios ficticios, para laboratorio con rollback. Nunca ejecutar fixtures contra producción.
 - `node scripts/test-liberados.mjs`: pruebas offline del importador y regresión del receptor; Node 24 o compatible con TypeScript nativo. No usa secretos ni servicios externos.
 

@@ -7,7 +7,7 @@ import {camposPendientes,analizarDatosResueltos} from './datos.ts';
 //   firma Svix valida  ->  token de hilo reply+<32hex>@dominio  ->  gestion existente y YA enviada  ->  remitente en la lista autorizada
 //   (direccion simple, nunca nombre visible)  ->  DMARC pass del proveedor y remitente coincidente  ->  rol correcto  ->  contenido inequivoco.
 // Cualquier eslabon que falle NO cambia estados: o se descarta (sin gestion) o queda un evento para revision manual.
-import { analizarCS, analizarFinanzas, autenticacionProveedorOk, extraerTextoNuevo, remitenteSimple, tokenDeDestinatarios, verificarSvix } from './respuesta.ts';
+import { analizarCS, numerosSAP, DUDA_INGRESO, analizarFinanzas, autenticacionProveedorOk, extraerTextoNuevo, remitenteSimple, tokenDeDestinatarios, verificarSvix } from './respuesta.ts';
 
 export interface Cfg { webhookSecret: string; replyDomain: string }
 export interface Res<T> { data: T | null; error: { code?: string } | null }
@@ -151,12 +151,14 @@ export async function handle(e: Entrada, deps: Deps): Promise<Resultado> {
     }
     return ro.error?transitorio('observacion_finanzas'):ok(String(ro.data));
   }
+  // Preserve the existing retention-before-SAP flow for a labeled, unique SAP.
+  // Do not pick one labeled number out of multiple valid SAPs in the response.
   if(retencion?.accion==='retener' && a.tipo==='ambigua' && a.motivo==='cs_numero_con_dudas') {
     const operativo=nuevo.split(/\n\s*Customer\s+Service\b/i)[0];
-    const declaraciones=[...operativo.matchAll(/\b(?:pedido|sap|ov)(?:\s+(?:sap|procesado|ingresado))?\s*[:#]?\s*(\d{9,10})(?!\d)/gi)];
-    const unicos=new Set(declaraciones.map(m=>m[1]));
-    const invalido=/\b(?:no\s+(?:es|ingresar|procesar)|incorrect\w*|err[oó]ne\w*|corregir|anulad\w*|cancelad\w*|reemplaz\w*)\b/i.test(operativo);
-    if(unicos.size===1&&!invalido)a=analizarCS('SAP: '+[...unicos][0],{rut:ctx?.rut,telefono:ctx?.paciente_whatsapp});
+    const unicos=numerosSAP(operativo,{rut:ctx?.rut,telefono:ctx?.paciente_whatsapp});
+    const declaraciones=[...operativo.matchAll(/\b(?:pedido|sap|ov)(?:\s+(?:sap|procesado|ingresado))?\s*[:#]?\s*(30\d{8})(?!\d)/gi)];
+    const invalido=/\?|\b(?:no\s+(?:es|ingresar|procesar)|incorrect\w*|err[oó]ne\w*|corregir|anulad\w*|cancelad\w*|reemplaz\w*|(?:si|cuando)\s+(?:se\s+)?(?:ingres|proces))\b/i.test(operativo);
+    if(unicos.length===1&&declaraciones.some(m=>m[1]===unicos[0])&&!invalido&&!DUDA_INGRESO.test(operativo))a=analizarCS('SAP: '+unicos[0],{rut:ctx?.rut,telefono:ctx?.paciente_whatsapp});
   }
   if (a.tipo === 'nada' && retencion?.accion==='liberar') { const rr=await aplicarRetencion('liberar'); return rr.error?transitorio('liberar'):ok(String(rr.data)); }
   if (retencion?.accion==='resolver_bo' && a.tipo!=='sap') {

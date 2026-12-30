@@ -12,20 +12,20 @@ test('texto nuevo: Gmail ES (cita con ">" y encabezado "El ... escribió:")', ()
   assert.equal(extraerTextoNuevo(t), 'Pago validado.\n\nSaludos');
 });
 test('texto nuevo: Gmail ES con encabezado partido en dos lineas', () => {
-  const t = 'Pedido SAP 1234567890\n\nEl lun, 12 oct 2026 a las 10:00, Recetario\n<no-responder@recetariostra.cl> escribió:\n> N° Cotización: C-1';
-  assert.equal(extraerTextoNuevo(t), 'Pedido SAP 1234567890');
+  const t = 'Pedido SAP 3041234567\n\nEl lun, 12 oct 2026 a las 10:00, Recetario\n<no-responder@recetariostra.cl> escribió:\n> N° Cotización: C-1';
+  assert.equal(extraerTextoNuevo(t), 'Pedido SAP 3041234567');
 });
 test('texto nuevo: Gmail EN y Outlook ES (De:/Enviado:)', () => {
   assert.equal(extraerTextoNuevo('OK pago confirmado\nOn Mon, Oct 12, 2026 at 10:00 AM X <x@y.cl> wrote:\n> hola'), 'OK pago confirmado');
-  const o = 'Pedido 1234567890\n\n________________________________\nDe: Recetario <no-responder@recetariostra.cl>\nEnviado: lunes, 12 de octubre de 2026 10:00\nPara: m.cl.customerservicechile@straumann.com\nAsunto: X\n\nPedido SAP 5555555555';
-  assert.equal(extraerTextoNuevo(o), 'Pedido 1234567890');
+  const o = 'Pedido 3041234567\n\n________________________________\nDe: Recetario <no-responder@recetariostra.cl>\nEnviado: lunes, 12 de octubre de 2026 10:00\nPara: m.cl.customerservicechile@straumann.com\nAsunto: X\n\nPedido SAP 5555555555';
+  assert.equal(extraerTextoNuevo(o), 'Pedido 3041234567');
   const o2 = 'Listo, pago validado\nDe: Recetario <x@y.cl>\nEnviado el: lunes\nPara: z\nAsunto: w\nPedido 8888888888';
   assert.equal(extraerTextoNuevo(o2), 'Listo, pago validado');
 });
 test('texto nuevo: "-----Original Message-----" y solo HTML (blockquote descartado)', () => {
-  assert.equal(extraerTextoNuevo('Pago validado\n-----Original Message-----\nPedido 1234567890'), 'Pago validado');
-  const h = '<div>Pedido SAP <b>1234567890</b></div><blockquote>Pedido SAP 9999999999</blockquote>';
-  assert.match(extraerTextoNuevo('', h), /1234567890/); assert.doesNotMatch(extraerTextoNuevo('', h), /9999999999/);
+  assert.equal(extraerTextoNuevo('Pago validado\n-----Original Message-----\nPedido 3041234567'), 'Pago validado');
+  const h = '<div>Pedido SAP <b>3041234567</b></div><blockquote>Pedido SAP 9999999999</blockquote>';
+  assert.match(extraerTextoNuevo('', h), /3041234567/); assert.doesNotMatch(extraerTextoNuevo('', h), /9999999999/);
   assert.equal(htmlATexto('a&nbsp;&amp;&lt;b'), 'a &<b');
 });
 test('texto nuevo: un "De:" aislado (sin Enviado/Para/Asunto) NO corta el mensaje', () => {
@@ -44,27 +44,27 @@ for (const [txt, motivo] of [
   ['Pago validado por $50.000 menos', 'finanzas_confirmacion_con_dudas'], ['Pago validado, pago parcial', 'finanzas_confirmacion_con_dudas'],
 ]) test(`Finanzas: ambigua -> "${txt}"`, () => assert.deepEqual(analizarFinanzas(txt), { tipo: 'ambigua', motivo }));
 for (const n of ['', '   ', 'Gracias, saludos', 'Recibido']) test(`Finanzas: nada -> "${n}"`, () => assert.deepEqual(analizarFinanzas(n), { tipo: 'nada' }));
-test('Finanzas: un N° SAP dicho por Finanzas no es confirmacion', () => assert.deepEqual(analizarFinanzas('Pedido SAP 1234567890'), { tipo: 'nada' }));
+test('Finanzas: un N° SAP dicho por Finanzas no es confirmacion', () => assert.deepEqual(analizarFinanzas('Pedido SAP 3041234567'), { tipo: 'nada' }));
 
 // ---------- Customer Service ----------
 const cs = (t, c) => analizarCS(t, c);
 for (const [txt, val] of [
-  ['Pedido SAP: 1234567890', '1234567890'], ['Pedido ingresado N° 1234567890', '1234567890'], ['Se ingresó el pedido 1234567890. Saludos', '1234567890'],
-  ['SAP 1234567890', '1234567890'], ['Orden de venta 1234567890 creada', '1234567890'], ['Pedido SAP:\n1234567890', '1234567890'], ['N° pedido SAP 1234567890 (UDP)', '1234567890'],
-  ['pedido 1234567890\npedido 1234567890', '1234567890'],   // mismo numero repetido = inequivoco
+  ['Pedido SAP: 3041234567', '3041234567'], ['Pedido ingresado N° 3041234567', '3041234567'], ['Se ingresó el pedido 3041234567. Saludos', '3041234567'],
+  ['SAP 3041234567', '3041234567'], ['Orden de venta 3041234567 creada', '3041234567'], ['Pedido SAP:\n3041234567', '3041234567'], ['N° pedido SAP 3041234567 (UDP)', '3041234567'],
+  ['pedido 3041234567\npedido 3041234567', '3041234567'],   // mismo numero repetido = inequivoco
 ]) test(`CS: SAP -> "${txt.replace(/\n/g, '\\n')}"`, () => assert.deepEqual(cs(txt), { tipo: 'sap', valor: val }));
 for (const [txt, motivo] of [
-  ['Pedido SAP 1234567890 y 1234567891', 'cs_multiples_numeros'], ['Pedido anterior 1111111111 reemplazado por 2222222222', 'cs_multiples_numeros'],
-  ['Pedido SAP 1234567890 pendiente de liberar', 'cs_numero_con_dudas'], ['Pedido SAP 1234567890 con error', 'cs_numero_con_dudas'], ['¿Pedido SAP 1234567890?', 'cs_numero_con_dudas'],
+  ['Pedido SAP 3041234567 y 3041234568', 'cs_multiples_numeros'], ['Pedido anterior 3041111111 reemplazado por 3042222222', 'cs_multiples_numeros'],
+  ['Pedido SAP 3041234567 pendiente de liberar', 'cs_numero_con_dudas'], ['Pedido SAP 3041234567 con error', 'cs_numero_con_dudas'], ['¿Pedido SAP 3041234567?', 'cs_numero_con_dudas'],
   ['Pedido ingresado, luego les aviso el número', 'cs_sin_numero_reconocible'], ['Listo el pedido', 'cs_sin_numero_reconocible'],
 ]) test(`CS: ambigua -> "${txt}"`, () => assert.deepEqual(cs(txt), { tipo: 'ambigua', motivo }));
 for (const n of ['', 'Gracias', 'Recibido, lo reviso', 'Pago validado']) test(`CS: nada -> "${n}"`, () => assert.deepEqual(cs(n), { tipo: 'nada' }));
 test('CS: no confunde RUT, telefono, montos ni numero sin palabra clave con un N° SAP', () => {
   assert.deepEqual(cs('Pedido para RUT 16072120-0', { rut: '16072120-0' }), { tipo: 'nada' });
-  assert.deepEqual(cs('Pedido del paciente RUT 16072120-0, SAP 1234567890', { rut: '16072120-0' }), { tipo: 'sap', valor: '1234567890' });
-  assert.deepEqual(cs('Pedido SAP 1234567890, contacto +56 9 12345678'), { tipo: 'sap', valor: '1234567890' });
+  assert.deepEqual(cs('Pedido del paciente RUT 16072120-0, SAP 3041234567', { rut: '16072120-0' }), { tipo: 'sap', valor: '3041234567' });
+  assert.deepEqual(cs('Pedido SAP 3041234567, contacto +56 9 12345678'), { tipo: 'sap', valor: '3041234567' });
   assert.deepEqual(cs('Pedido por $1.234.567'), { tipo: 'nada' });
-  assert.deepEqual(cs('Total 1234567890'), { tipo: 'nada' }, 'sin palabra clave no se toma');
+  assert.deepEqual(cs('Total 3041234567'), { tipo: 'nada' }, 'sin palabra clave no se toma');
   assert.deepEqual(cs('Pedido 12345678', { telefono: '912345678' }).tipo, 'nada', 'un código de ocho dígitos no es el SAP institucional de diez');
 });
 
@@ -113,19 +113,19 @@ test('Svix: firma valida, firmas multiples, y rechazos', async () => {
   assert.equal(await verificarSvix(h('v2,' + firmar(id, ts, body).slice(3)), body, SECRET, now), false, 'version desconocida');
 });
 
-test('SAP procesado no se invalida por incidencia de retención',()=>{assert.deepEqual(analizarCS('Pedido procesado: 1234567890\nPedido quedara guardado, no se pudo dejar retenido, favor de revisar'),{tipo:'sap',valor:'1234567890'});assert.equal(analizarCS('Pedido procesado: 1234567890\nNo es correcto, corregir').tipo,'ambigua');assert.equal(analizarCS('No se pudo dejar retenido. SAP: 1234567890').tipo,'ambigua');});
+test('SAP procesado no se invalida por incidencia de retención',()=>{assert.deepEqual(analizarCS('Pedido procesado: 3041234567\nPedido quedara guardado, no se pudo dejar retenido, favor de revisar'),{tipo:'sap',valor:'3041234567'});assert.equal(analizarCS('Pedido procesado: 3041234567\nNo es correcto, corregir').tipo,'ambigua');assert.equal(analizarCS('No se pudo dejar retenido. SAP: 3041234567').tipo,'ambigua');});
 
-test('Aviso legal de firma CS no invalida pedido procesado',()=>{assert.deepEqual(analizarCS('PEDIDO PROCESADO: 1234567890\nPedido quedara retenido a la espera de revisión del comprobante\nEjecutivo\nCustomer Service\nNo distribuir. No copiar.'),{tipo:'sap',valor:'1234567890'});assert.equal(analizarCS('PEDIDO PROCESADO: 1234567890\nNúmero erróneo, corregir\nCustomer Service\nNo distribuir').tipo,'ambigua');});
+test('Aviso legal de firma CS no invalida pedido procesado',()=>{assert.deepEqual(analizarCS('PEDIDO PROCESADO: 3041234567\nPedido quedara retenido a la espera de revisión del comprobante\nEjecutivo\nCustomer Service\nNo distribuir. No copiar.'),{tipo:'sap',valor:'3041234567'});assert.equal(analizarCS('PEDIDO PROCESADO: 3041234567\nNúmero erróneo, corregir\nCustomer Service\nNo distribuir').tipo,'ambigua');});
 
-const sustitucion='El pedido 1111111111 fue eliminado\nPedido con numero de pedido nuevo2222222222';
-test('sustitución explícita con nuevo pegado al SAP',()=>assert.deepEqual(analizarCS(sustitucion),{tipo:'sustitucion_sap',anterior:'1111111111',nuevo:'2222222222'}));
+const sustitucion='El pedido 3041111111 fue eliminado\nPedido con numero de pedido nuevo3042222222';
+test('sustitución explícita con nuevo pegado al SAP',()=>assert.deepEqual(analizarCS(sustitucion),{tipo:'sustitucion_sap',anterior:'3041111111',nuevo:'3042222222'}));
 test('sustitución y aviso legal de firma',()=>assert.equal(analizarCS(sustitucion+'\nCustomer Service\nNo distribuir').tipo,'sustitucion_sap'));
 for(const [label,t] of [
- ['condicional','Si el pedido 1111111111 fue eliminado. Nuevo pedido 2222222222'],
- ['pregunta','El pedido 1111111111 fue eliminado? Nuevo pedido 2222222222'],
- ['negación','El pedido 1111111111 no fue eliminado. Nuevo pedido 2222222222'],
- ['sin anterior','Nuevo pedido 2222222222'],
- ['varios nuevos','El pedido 1111111111 fue eliminado. Nuevo pedido 2222222222 y 3333333333'],
- ['mismo número','El pedido 1111111111 fue eliminado. Nuevo pedido 1111111111'],
- ['citado','Gracias\n\nEl martes escribió:\n> El pedido 1111111111 fue eliminado. Nuevo pedido 2222222222']
+ ['condicional','Si el pedido 3041111111 fue eliminado. Nuevo pedido 3042222222'],
+ ['pregunta','El pedido 3041111111 fue eliminado? Nuevo pedido 3042222222'],
+ ['negación','El pedido 3041111111 no fue eliminado. Nuevo pedido 3042222222'],
+ ['sin anterior','Nuevo pedido 3042222222'],
+ ['varios nuevos','El pedido 3041111111 fue eliminado. Nuevo pedido 3042222222 y 3043333333'],
+ ['mismo número','El pedido 3041111111 fue eliminado. Nuevo pedido 3041111111'],
+ ['citado','Gracias\n\nEl martes escribió:\n> El pedido 3041111111 fue eliminado. Nuevo pedido 3042222222']
 ])test('sustitución bloqueada: '+label,()=>assert.notEqual(analizarCS(extraerTextoNuevo(t)).tipo,'sustitucion_sap'));

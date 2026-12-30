@@ -22,7 +22,7 @@ CREATE FUNCTION pg_temp.op(s text,k text DEFAULT 'liberacion',a text DEFAULT 'fi
  SELECT jsonb_build_object('sap',s,'kind',k,'author',a,'message_hash',repeat(h,64),'reported_at',dt,'issue',NULL);
 $$;
 CREATE FUNCTION pg_temp.run(ops jsonb,apply boolean DEFAULT true,actor uuid DEFAULT '11111111-1111-4111-8111-111111111111') RETURNS jsonb LANGUAGE sql AS $$
- SELECT public.pago_liberaciones_importar(actor,repeat('f',64),repeat('e',64),'FICTICIO.txt','wa-liberados-1',ops,'{}',apply);
+ SELECT public.pago_liberaciones_importar(actor,repeat('f',64),repeat('e',64),'FICTICIO.txt','wa-liberados-2',ops,'{}',apply);
 $$;
 DO $$DECLARE r jsonb;gid uuid;before_n bigint;n integer:=0;
 BEGIN
@@ -32,7 +32,7 @@ BEGIN
  PERFORM pg_temp.ok(r->'contadores'->>'elegible'='1','preview elegible');
  PERFORM pg_temp.ok((SELECT fin_confirmado_en IS NULL FROM public.pago_gestiones WHERE id=gid),'preview no confirma');
  PERFORM pg_temp.ok((SELECT count(*)=before_n FROM public.pago_gestion_eventos),'preview no crea eventos');
- PERFORM pg_temp.ok((SELECT count(*)=0 FROM public.pago_liberaciones_importaciones),'preview no crea lote');
+ PERFORM pg_temp.ok((SELECT count(*)=0 FROM public.pago_liberaciones_importaciones WHERE archivo_hash=repeat('f',64)),'preview no crea lote');
  r:=pg_temp.run(jsonb_build_array(pg_temp.op('3040000001')));
  PERFORM pg_temp.ok(r->'contadores'->>'actualizado'='1','actualiza existente elegible');
  PERFORM pg_temp.ok((SELECT fin_confirmado_en=now()-interval '5 minutes' AND sap_registrado_en=now()-interval '1 day' FROM public.pago_gestiones WHERE id=gid),'fecha financiera original y Customer conservado');
@@ -43,9 +43,9 @@ BEGIN
  PERFORM pg_temp.ok((SELECT bool_and(estado_envio='aceptado') FROM public.pago_gestiones WHERE id=gid),'sin reencolar correo');
  r:=pg_temp.run(jsonb_build_array(pg_temp.op('3040000001','liberacion','finanzas ficticias','b')));
  PERFORM pg_temp.ok(r->'contadores'->>'ya_liberado'='1','otro aviso no cambia primera hora');
- gid:=pg_temp.caso('117363487');
- r:=pg_temp.run(jsonb_build_array(pg_temp.op('117363487')));
- PERFORM pg_temp.ok(r->'contadores'->>'actualizado'='1','nueve dígitos exactos como texto');
+ gid:=pg_temp.caso('3040000014');
+ r:=pg_temp.run(jsonb_build_array(pg_temp.op('3040000014')));
+ PERFORM pg_temp.ok(r->'contadores'->>'actualizado'='1','diez dígitos prefijo 30 como texto');
  r:=pg_temp.run(jsonb_build_array(pg_temp.op('3049999999')));
  PERFORM pg_temp.ok(r->'contadores'->>'sap_sin_pedido'='1','no crea pedidos ausentes');
  PERFORM pg_temp.caso('3040000002'); PERFORM pg_temp.caso('3040000002');
@@ -103,13 +103,18 @@ BEGIN
  PERFORM pg_temp.ok(public.pago_liberaciones_acceso(),'operadora observadora tiene permiso específico');
  PERFORM set_config('request.jwt.claim.sub','22222222-2222-4222-8222-222222222222',true);
  PERFORM pg_temp.ok(NOT public.pago_liberaciones_acceso(),'otra observadora no tiene permiso');
- gid:=pg_temp.caso('117000001','Pago informado');
+ gid:=pg_temp.caso('3040000015','Pago informado');
  UPDATE public.pago_gestiones SET sap_numero=NULL,sap_registrado_en=NULL WHERE id=gid;
- PERFORM pg_temp.ok(public.pago_gestion_registrar_confirmacion(gid,'sap','wa-ficticio-sap9','117000001','wa-customer@example.invalid',true)='sap_registrado_pendiente_finanzas','Customer puede asociar nueve dígitos');
+ PERFORM pg_temp.ok(public.pago_gestion_registrar_confirmacion(gid,'sap','wa-ficticio-sap-invalid9','117363487','wa-customer@example.invalid',true)='sap_a_revision','Customer no asocia nueve dígitos');
+ PERFORM pg_temp.ok(public.pago_gestion_registrar_confirmacion(gid,'sap','wa-ficticio-sap-invalid-prefix','1234567890','wa-customer@example.invalid',true)='sap_a_revision','Customer no asocia prefijo distinto de 30');
+ PERFORM pg_temp.ok((SELECT sap_numero IS NULL FROM public.pago_gestiones WHERE id=gid),'formato inválido deja SAP intacto');
+ BEGIN PERFORM pg_temp.run(jsonb_build_array(pg_temp.op('117363487')),false);RAISE EXCEPTION 'Aceptó nueve dígitos';EXCEPTION WHEN invalid_parameter_value THEN NULL;END;
+ BEGIN PERFORM pg_temp.run(jsonb_build_array(pg_temp.op('1234567890')),false);RAISE EXCEPTION 'Aceptó prefijo inválido';EXCEPTION WHEN invalid_parameter_value THEN NULL;END;
+ PERFORM pg_temp.ok(public.pago_gestion_registrar_confirmacion(gid,'sap','wa-ficticio-sap9','3040000015','wa-customer@example.invalid',true)='sap_registrado_pendiente_finanzas','Customer puede asociar diez dígitos con prefijo 30');
  INSERT INTO public.pago_gestion_config(clave,valor) VALUES('sustitucion_sap_activo','true') ON CONFLICT(clave) DO UPDATE SET valor='true';
- PERFORM pg_temp.ok(public.pago_gestion_sustituir_sap(gid,'wa-ficticio-sust9','117000001','3040000020','wa-customer@example.invalid',true)='sap_sustituido','sustitución nueve a diez por Customer autenticado');
- gid:=pg_temp.caso('117000002','Pedido retenido',ARRAY['bo']);
- PERFORM pg_temp.ok(public.pago_gestion_resolver_bo(gid,'117000002','wa-ficticio-bo9','wa-customer@example.invalid',true)='retencion_liberada','BO de nueve dígitos conserva flujo Customer');
+ PERFORM pg_temp.ok(public.pago_gestion_sustituir_sap(gid,'wa-ficticio-sust9','3040000015','3040000020','wa-customer@example.invalid',true)='sap_sustituido','sustitución entre dos SAP válidos por Customer autenticado');
+ gid:=pg_temp.caso('3040000016','Pedido retenido',ARRAY['bo']);
+ PERFORM pg_temp.ok(public.pago_gestion_resolver_bo(gid,'3040000016','wa-ficticio-bo9','wa-customer@example.invalid',true)='retencion_liberada','BO con SAP válido conserva flujo Customer');
  gid:=pg_temp.caso('3040000021');
  INSERT INTO public.pago_gestion_eventos(gestion_id,cotizacion_id,tipo,dedupe_key,detalle)
  SELECT gid,cotizacion_id,'actividad_posterior','wa-ficticio-sust-reciente',jsonb_build_object('accion','sustitucion_sap','sap_nuevo','3040000021') FROM public.pago_gestiones WHERE id=gid;

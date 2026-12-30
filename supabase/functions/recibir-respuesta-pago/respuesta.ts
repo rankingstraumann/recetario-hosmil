@@ -1,7 +1,6 @@
 // respuesta.ts -- Analisis PURO de respuestas de Customer Service / Finanzas (Fase E). Sin red, sin BD, sin Deno.
 // Principio rector: ante CUALQUIER duda => 'ambigua' (queda para revision manual) y NUNCA se cambia un estado.
-// Las frases que reconocen la validacion de Finanzas y el formato del N° SAP son PROVISIONALES (decision pendiente de Daniel):
-// estan aqui, en listas explicitas, para ajustarlas sin tocar la logica.
+// Formato SAP confirmado por Daniel: exactamente 10 dígitos, prefijo 30. El reconocimiento del número se separa de la liberación del pedido.
 
 // ---------------------------------------------------------------------------------------------------------------
 // 1) Texto NUEVO de la respuesta (sin citas, sin el correo original, sin cadenas "De:/Enviado:")
@@ -46,7 +45,7 @@ export function extraerTextoNuevo(texto: string, html?: string): string {
 // ---------------------------------------------------------------------------------------------------------------
 export const FRASES_FINANZAS: RegExp[] = [
   /\bpago\s+(?:validado|confirmado)\b/i,
-  /\b(?:se\s+ha\s+liberado|pedido(?:\s+\d{9,10})?\s+(?:(?:est[aá]|queda)\s+)?liberado)\b/i,
+  /\b(?:se\s+ha\s+liberado|pedido(?:\s+30\d{8})?\s+(?:(?:est[aá]|queda)\s+)?liberado)\b/i,
   /\bpedido\s+(?:fue|ha\s+sido|se\s+encuentra)\s+liberado\b/i,
   /^\s*liberado[.!]?\s*$/im,
 ];
@@ -64,7 +63,7 @@ export function analizarFinanzas(textoNuevo: string): AnalisisFin {
   const tn=t.normalize('NFD').replace(/\p{M}/gu,'');
   const observacion=/\b(?:pago|comprobante)\s+(?:fue\s+)?rechazado\b|\bno\s+liberar\s+(?:el\s+)?pedido\b|\bpedido\s+no\s+salio\s+retenido\b/i.test(tn);
   if(observacion&&!pos&&!/\?|\b(?:si|quizas|podria|cuando)\b/i.test(tn))return {tipo:'observacion_finanzas',motivo:'observacion_finanzas_requiere_retencion'};
-  if(pos&&new Set([...t.matchAll(/(?<!\d)\d{9,10}(?!\d)/g)].map(m=>m[0])).size>1)return {tipo:'ambigua',motivo:'finanzas_multiples_pedidos'};
+  if(pos&&new Set([...t.matchAll(/(?<!\d)30\d{8}(?!\d)/g)].map(m=>m[0])).size>1)return {tipo:'ambigua',motivo:'finanzas_multiples_pedidos'};
   if (pos && !duda) return { tipo: 'finanzas' };
   if (pos && duda) return { tipo: 'ambigua', motivo: 'finanzas_confirmacion_con_dudas' };
   if (MENCION_FIN.test(t)) return { tipo: 'ambigua', motivo: 'finanzas_sin_confirmacion_explicita' };
@@ -75,60 +74,61 @@ export function analizarFinanzas(textoNuevo: string): AnalisisFin {
 // 3) Customer Service: numero de pedido SAP (unico e inequivoco)
 // ---------------------------------------------------------------------------------------------------------------
 export interface CtxCS { rut?: string | null; telefono?: string | null }
-const KW_SAP = /\b(?:pedido|sap|orden\s+de\s+venta|ov)\b|^\s*procesado\s*:/i;
+const KW_SAP = /\b(?:pedido|sap|orden\s+de\s+venta|ov|ingresado|procesado)\b/i;
 const DUDA_CS = /\b(no|aun|a[uú]n|todav[ií]a|pendiente|falta|faltan|error|problema|anul\w*|cancel\w*|rechaz\w*|corregir|err[oó]ne\w*|reemplaz\w*|modific\w*|antes|anterior)\b|\?/i;
 const soloDigitos = (s?: string | null) => (s || '').replace(/\D/g, '');
 
+// Identificación del SAP (no autorización de pago ni liberación de una retención).
+// Debe ser un número completo; no se toma una subcadena de un número mayor.
+export function numerosSAP(texto: string, ctx: CtxCS = {}): string[] {
+  const excluidos = new Set([soloDigitos(ctx.rut).replace(/\d$/, ''), soloDigitos(ctx.rut), soloDigitos(ctx.telefono)].filter(x => x.length >= 6));
+  const candidatos = new Set<string>();
+  for (const m of texto.matchAll(/(?<![\d+\-.,\/])30\d{8}(?![\d]|-[0-9kK]\b|[.,]\d)/g)) {
+    const n=m[0], antes=texto.slice(Math.max(0,m.index!-24),m.index!);
+    if (excluidos.has(n) || /(?:\+?56\s*9?|\b(?:rut|r\.u\.t\.|id|tel[eé]fono|celular|m[oó]vil|total|monto|precio|abono|factura|comprobante|referencia|orden\s+de\s+compra)\s*[:#-]?)\s*$/i.test(antes)) continue;
+    candidatos.add(n);
+  }
+  return [...candidatos];
+}
+
+// Declaración explícita de ingreso/identificación. El resto del mensaje puede
+// mencionar BO, comprobante, stock o datos pendientes sin negar la existencia del SAP.
+const DECLARACION_SAP = /\b(?:(?:pedido\s+)?(?:ingresado|procesado|creado|generado)|(?:se\s+ingres[oó]|se\s+proces[oó])\s+(?:el\s+)?pedido|(?:este\s+es\s+el\s+)?n[uú]mero\s+de\s+pedido)\s*(?:n[°ºo]\s*)?[:#-]?\s*30\d{8}(?!\d)/i;
+// Estas señales sí cuestionan el número o el ingreso, no la liberación posterior.
+export const DUDA_INGRESO = /\b(?:no\s+(?:se\s+)?(?:(?:debe|pudo|puede|ha)\s+)?(?:ingres(?:ar|[oó]|ado)|proces(?:ar|[oó]|ado)|cre(?:ar|[oó]|ado)|gener(?:ar|[oó]|ado))|no\s+es\s+(?:correcto|el\s+(?:pedido|sap|n[uú]mero))|(?:n[uú]mero|sap|pedido)\s*(?:es\s+)?(?:incorrect[oa]|err[oó]ne[oa]|anulad[oa]|cancelad[oa]|eliminad[oa]|con\s+error)|(?:corregir|reemplazar|anular|cancelar|eliminar)\s+(?:el\s+)?(?:n[uú]mero|sap|pedido)|(?:n[uú]mero|sap)\s+por\s+confirmar|(?:pedido|sap)\s+no\s+(?:ingresado|procesado|creado|generado)|(?:n[uú]mero|sap)\s*(?:30\d{8}\s*)?no\s+corresponde|(?:si|cuando)\s+(?:se\s+)?(?:ingres[aeoó]|proces[aeoó]|cre[aeoó]|gener[aeoó]))\b/i;
 export type AnalisisCS = { tipo: 'sustitucion_sap'; anterior: string; nuevo: string } | { tipo: 'sap'; valor: string } | { tipo: 'ambigua'; motivo: string } | { tipo: 'nada' };
 export function analizarCS(textoNuevo: string, ctx: CtxCS = {}): AnalisisCS {
-  const t = textoNuevo.trim().split(/\n\s*Customer\s+Service\b/i)[0];
+  const t = textoNuevo.trim().split(/\n\s*Customer\s+Service\b/i)[0].trim();
   if (!t) return { tipo: 'nada' };
-  const lineas = t.split('\n');
-  const excluidos = new Set([soloDigitos(ctx.rut).replace(/\d$/, ''), soloDigitos(ctx.rut), soloDigitos(ctx.telefono)].filter((x) => x.length >= 6));
-  // Una sustitución explícita relaciona exactamente dos SAP; nunca se infiere de una lista.
-  const operativoSust = t.split(/\n\s*Customer\s+Service\b/i)[0];
-  const antiguo = [...operativoSust.matchAll(/\b(?:el\s+)?pedido\s+(\d{9,10})(?!\d)\s+(?:fue|ha\s+sido)\s+(?:eliminado|anulado|cancelado)\b/gi)];
-  const nuevoSap = [...operativoSust.matchAll(/\b(?:pedido\s+con\s+n[uú]mero\s+de\s+pedido\s+nuevo|(?:n[uú]mero\s+de\s+)?pedido\s+nuevo|nuevo\s+(?:pedido|sap))\s*[:#-]?\s*(\d{9,10})(?!\d)/gi)];
+  const candidatos = numerosSAP(t,ctx);
+  // Sustitución: exige dos SAP válidos y una declaración inequívoca de baja y alta.
+  const antiguo = [...t.matchAll(/\b(?:el\s+)?pedido\s+(30\d{8})(?!\d)\s+(?:fue|ha\s+sido)\s+(?:eliminado|anulado|cancelado)\b/gi)];
+  const nuevoSap = [...t.matchAll(/\b(?:pedido\s+con\s+n[uú]mero\s+de\s+pedido\s+nuevo|(?:n[uú]mero\s+de\s+)?pedido\s+nuevo|nuevo\s+(?:pedido|sap))\s*[:#-]?\s*(30\d{8})(?!\d)/gi)];
   if (antiguo.length || nuevoSap.length) {
-    const todos = new Set([...operativoSust.matchAll(/(?<!\d)\d{9,10}(?!\d)/g)].map(m=>m[0]));
-    const condicion = /\?|\b(?:si|quiz[aá]s|posible|podr[ií]a|no|todav[ií]a|pendiente|corregir|err[oó]neo|error)\b/i.test(operativoSust);
-    if (antiguo.length===1 && nuevoSap.length===1 && todos.size===2 && !condicion && antiguo[0][1]!==nuevoSap[0][1] && !excluidos.has(antiguo[0][1]) && !excluidos.has(nuevoSap[0][1]))
+    const condicion = /\?|\b(?:si|quiz[aá]s|posible|podr[ií]a|no|todav[ií]a|pendiente|corregir|err[oó]neo|error)\b/i.test(t);
+    if (antiguo.length===1 && nuevoSap.length===1 && candidatos.length===2 && !condicion && antiguo[0][1]!==nuevoSap[0][1] && candidatos.includes(antiguo[0][1]) && candidatos.includes(nuevoSap[0][1]))
       return {tipo:'sustitucion_sap',anterior:antiguo[0][1],nuevo:nuevoSap[0][1]};
     return {tipo:'ambigua',motivo:'cs_sustitucion_no_inequivoca'};
   }
-  const candidatos = new Set<string>();
-  let hayKw = false;
-  for (let i = 0; i < lineas.length; i++) {
-    if (!KW_SAP.test(lineas[i])) continue;
-    hayKw = true;
-    let ventana = lineas[i];
-    if (!/\d{9,10}/.test(ventana)) {
-      let numericas=0;
-      for(let j=i+1;j<lineas.length&&j<=i+4;j++){
-        const siguiente=lineas[j].trim(); if(!siguiente)continue;
-        if(!/^\d{6,12}$/.test(siguiente))break;
-        ventana+=' '+siguiente;if(++numericas>=2)break;
-      }
-    }
-    for (const m of ventana.matchAll(/(?<![\d+\-.,\/])\d{9,10}(?![\d]|-[0-9kK]\b|[.,]\d)/g)) {
-      const n = m[0];
-      const antes = ventana.slice(Math.max(0, m.index! - 8), m.index!);
-      if (/\+?56\s*9?\s*$/.test(antes)) continue;                       // telefono chileno
-      if (excluidos.has(n)) continue;                                   // RUT o telefono del paciente
-      candidatos.add(n);
-    }
+  // Un solo número válido, incluso repetido, queda asociado a este hilo autenticado.
+  // Si hay más de uno, no se adivina cuál corresponde.
+  if (candidatos.length>1) return {tipo:'ambigua',motivo:'cs_multiples_numeros'};
+  if (candidatos.length===1) {
+    const encontrada=DECLARACION_SAP.exec(t);
+    const declaracion=encontrada?.[0].endsWith(candidatos[0])?encontrada:null;
+    // Una pregunta/condición respecto de la propia declaración no equivale a ingreso.
+    // Las preguntas posteriores sobre despacho/pago/retención no invalidan el código.
+    const antes=declaracion ? t.slice(Math.max(t.lastIndexOf('\n',declaracion.index),t.lastIndexOf('.',declaracion.index),t.lastIndexOf(';',declaracion.index))+1,declaracion.index) : '';
+    const despues=declaracion ? t.slice(declaracion.index+declaracion[0].length) : '';
+    const dudaDeclaracion=declaracion && (/¿|\b(?:si|quiz[aá]s|podr[ií]a|posiblemente)\b/i.test(antes) || /^\s*(?:\?|(?:si|cuando)\b|con\s+error\b|(?:es\s+)?(?:incorrect[oa]|err[oó]ne[oa]|anulad[oa]|cancelad[oa])\b|no\s+corresponde\b|fue\s+(?:cancelado|anulado|eliminado)\b)/i.test(despues) || DUDA_INGRESO.test(t));
+    if (declaracion && !dudaDeclaracion) return {tipo:'sap',valor:candidatos[0]};
+    if (DUDA_CS.test(t) || DUDA_INGRESO.test(t) || dudaDeclaracion) return {tipo:'ambigua',motivo:'cs_numero_con_dudas'};
+    // Una respuesta con solo el SAP (o una mención inequívoca) es suficiente:
+    // el remitente y el token del hilo ya fueron comprobados en logic.ts.
+    return {tipo:'sap',valor:candidatos[0]};
   }
-  // Una incidencia de retención logística no niega un SAP explícitamente procesado.
-  const sapProcesado = /\bpedido\s+procesado\s*:\s*\d{9,10}\b/i.test(t);
-  // Tras un Pedido procesado explícito, la firma de Customer Service no forma parte de la confirmación.
-  const operativo = sapProcesado ? t.split(/\n\s*Customer\s+Service\b/i)[0] : t;
-  const evaluable = sapProcesado ? operativo.replace(/\bno\s+se\s+pudo\s+dejar\s+retenido\b/gi, '') : operativo;
-  const duda = DUDA_CS.test(evaluable);
-  if (candidatos.size === 1 && !duda) return { tipo: 'sap', valor: [...candidatos][0] };
-  if (candidatos.size === 1 && duda) return { tipo: 'ambigua', motivo: 'cs_numero_con_dudas' };
-  if (candidatos.size > 1) return { tipo: 'ambigua', motivo: 'cs_multiples_numeros' };
-  if (hayKw && /\b(ingres\w*|cread\w*|generad\w*|listo)\b/i.test(t)) return { tipo: 'ambigua', motivo: 'cs_sin_numero_reconocible' };
-  return { tipo: 'nada' };
+  if (KW_SAP.test(t) && /\b(ingres\w*|cread\w*|generad\w*|procesad\w*|listo)\b/i.test(t)) return {tipo:'ambigua',motivo:'cs_sin_numero_reconocible'};
+  return {tipo:'nada'};
 }
 
 // ---------------------------------------------------------------------------------------------------------------

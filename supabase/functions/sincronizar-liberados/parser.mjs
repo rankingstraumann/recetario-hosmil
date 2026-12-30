@@ -1,5 +1,7 @@
 // Pure deterministic parser. No network, AI, message execution or fuzzy SAP matching.
-export const VERSION = 'wa-liberados-1';
+export const VERSION = 'wa-liberados-2';
+// Preserve prior message hashes so redeploying never reapplies historical notices.
+const HASH_VERSION = 'wa-liberados-1';
 export const LIMITS = Object.freeze({ bytes: 5 * 1024 * 1024, textBytes: 10 * 1024 * 1024, messages: 12000, operations: 16000 });
 export class ImportError extends Error { constructor(code) { super(code); this.code = code; } }
 const clean = s => String(s).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '').replace(/\u00a0|\u202f/g, ' ');
@@ -55,13 +57,14 @@ function classify(body) {
   let unsafe=false;
   for(const l of lines) {
     let m;
-    if((m=l.match(/^(?:pedido\s+)?(\d{9,10})\s+(?:(?:se ha|ha sido|fue|esta)\s+liberado|se libero)[.!]*$/))) result.push({sap:m[1],kind:'liberacion'});
-    else if((m=l.match(/^(?:pedido\s+)?(\d{9,10})\s+(?:se cancelo|se ha cancelado|ha sido cancelado|fue cancelado|cancelado)[.!]*$/))) result.push({sap:m[1],kind:'cancelacion'});
+    if((m=l.match(/^(?:pedido\s+)?(30\d{8})\s+(?:(?:se ha|ha sido|fue|esta)\s+liberado|se libero)[.!]*$/))) result.push({sap:m[1],kind:'liberacion'});
+    else if((m=l.match(/^(?:pedido\s+)?(30\d{8})\s+(?:se cancelo|se ha cancelado|ha sido cancelado|fue cancelado|cancelado)[.!]*$/))) result.push({sap:m[1],kind:'cancelacion'});
+    else if(/^(?:pedido\s+)?\d+\s+(?:(?:(?:se ha|ha sido|fue|esta)\s+liberado|se libero)|(?:se cancelo|se ha cancelado|ha sido cancelado|fue cancelado|cancelado))[.!]*$/.test(l)) continue;
     else if(!/^(?:(?:hola|buenos dias|buenas tardes|buenas noches|gracias|saludos)[,.!\s]*)+$/.test(l)) unsafe=true;
   }
   // Never extract a shorter code out of a longer number, or treat a conversational
   // confirmation/quotation/question as an instruction to release.
-  if(unsafe) return [...new Set((body.match(/(?<!\d)\d{9,10}(?!\d)/g)||[]))].map(sap=>({sap,kind:'ambigua'}));
+  if(unsafe) return [...new Set((body.match(/(?<!\d)30\d{8}(?!\d)/g)||[]))].map(sap=>({sap,kind:'ambigua'}));
   return result;
 }
 export async function parseText(text) {
@@ -74,7 +77,7 @@ export async function parseText(text) {
       // A malformed timestamp must not be inherited by the previous valid message.
       if(/^\[?\d{1,4}[\/.\-]\d{1,2}[\/.\-]\d/.test(line)) orphan=true;
       messages[messages.length-1].body+='\n'+line;
-    } else if(/\d{9,10}/.test(line)) orphan=true;
+    } else if(/30\d{8}/.test(line)) orphan=true;
   }
   if(!messages.length) throw new ImportError('exportacion_no_reconocida');
   if(orphan) throw new ImportError('cabecera_no_reconocida');
@@ -92,7 +95,7 @@ export async function parseText(text) {
     const instant=(m.iso || order) && !m.invalidClock ? chileInstant(y,month,day,m.h,m.min,m.sec):null;
     const detected=classify(m.body);
     if(!detected.length) {ignored++;continue;}
-    const messageHash=await sha256([VERSION,m.author,instant||[m.a,m.b,m.c,m.h,m.min,m.sec].join('/'),norm(m.body)].join('|'));
+    const messageHash=await sha256([HASH_VERSION,m.author,instant||[m.a,m.b,m.c,m.h,m.min,m.sec].join('/'),norm(m.body)].join('|'));
     for(const op of detected) operations.push({...op,author:m.author,reported_at:instant,message_hash:messageHash,issue:!instant?'fecha_ambigua_o_invalida':op.kind==='ambigua'?'mensaje_no_inequivoco':null});
     if(operations.length>LIMITS.operations) throw new ImportError('demasiadas_operaciones');
   }
