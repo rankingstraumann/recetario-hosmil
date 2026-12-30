@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 const source=readFileSync(new URL('../liberados-ui.js',import.meta.url),'utf8');
 const context={window:{}};
-vm.runInNewContext(source.replace('  function render(){','  window.__resumenOperativoTest=resumenOperativo;\n  function render(){'),context);
+vm.runInNewContext(source.replace('  function render(){','  window.__resumenOperativoTest=resumenOperativo; window.__autorVisibleTest=autorVisible;\n  function render(){'),context);
 const resumir=filas=>JSON.parse(JSON.stringify(context.window.__resumenOperativoTest({filas})));
 const fila=(sap,resultado,asociaciones_recetario=1)=>({sap,resultado,asociaciones_recetario});
 test('122 avisos sin asociación no aparecen en los pendientes del lote real simulado',()=>{
@@ -31,3 +31,5 @@ test('si no hay metadato todavía, no se ocultan posibles cancelaciones vinculad
   const r=resumir([{sap:'3040000001',resultado:'cancelacion_a_revision'},{sap:'3040000002',resultado:'sap_sin_pedido'}]);
   assert.equal(r.pendientes,1);
 });
+
+test('Pyell se presenta como Gonzalo Rojas sin alterar el autor original',()=>{for(const alias of ['pyell','Pyell',' PYELL '])assert.equal(context.window.__autorVisibleTest(alias),'Gonzalo Rojas');assert.equal(context.window.__autorVisibleTest('otro autor'),'otro autor');});
