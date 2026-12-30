@@ -10,3 +10,20 @@ for(const txt of ['¿Pedido completo y liberado para despacho?','Si el pedido co
 for(const txt of ['Gracias','Pedido SAP: 3041234567','No queda retenido','Sin BO'])test('no inventa retención: '+txt,()=>assert.equal(analizarRetencion(txt),null));
 test('cita antigua no libera',()=>assert.equal(analizarRetencion(extraerTextoNuevo('Gracias\n\nEl martes escribió:\n> Pedido completo y liberado para despacho')),null));
 test('firma no bloquea reconfirmación',()=>assert.equal(analizarRetencion('Pedido completo y liberado para despacho\nCustomer Service\nNo distribuir')?.accion,'liberar'));
+
+for (const txt of [
+ 'Pedido quedará retenido a la espera de confirmación del comprobante por parte de Cobranzas',
+ 'Pedido queda retenido a la espera de revisión del pago',
+ 'Pedido guardado pendiente de validación de pago',
+ 'Pedido retenido por confirmación del comprobante',
+ 'INGRESADO 3041234567 *PERO RETENIDO*\n@.M.CL.CobranzasChile Favor revisar pago paciente 47514525',
+ 'INGRESADO 3041234567 *PERO RETENIDO*\nFavor revisar pago de paciente 47516242'
+]) test('espera financiera sin retención adicional: '+txt,()=>assert.equal(analizarRetencion(txt),null));
+for(const txt of [
+ 'Pedido queda retenido por incidencia. Favor revisar pago',
+ 'Pedido retenido por cambio de fecha, a la espera de confirmación del pago',
+ 'Pedido retenido a la espera de confirmación del comprobante. Favor corregir el enlace',
+ 'INGRESADO 3041234567 *PERO RETENIDO*',
+ 'Pedido retenido a la espera de confirmación del pago. Producto sin stock',
+ 'Pedido retenido a la espera de confirmación del pago. Falta dirección de despacho'
+]) test('protege retención real o ambigua: '+txt,()=>assert.equal(analizarRetencion(txt)?.accion,'retener'));
