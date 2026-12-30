@@ -78,3 +78,9 @@ test('ejecutiva no levanta BO sin información pendiente',async()=>{const s=ejec
 
 test('SAP estricto con BO registra primero la retención y después el número',async()=>{const s=setup({body:{text:'INGRESADO 3042407605 *PERO RETENIDO*\n¿cómo seguimos con este pedido? Sin stock: Código a reemplazar.',from:CS,authentication:{dmarc:'pass'}}});mockRetencion(s);await handle(entry(),s.deps);const i=s.calls.findIndex(c=>c.name==='pago_gestion_retencion');const j=s.calls.findIndex(c=>c.name==='pago_gestion_registrar_confirmacion');assert.ok(i>=0&&j>i);assert.deepEqual(s.calls[i].args.p_motivos,['bo']);assert.equal(s.calls[j].args.p_valor,'3042407605');assert.equal(s.calls[j].args.p_tipo,'sap');});
 test('retención no anula revisión de dos SAP ni de ingreso denegado',async()=>{for(const text of ['Pedido: 3042407605 y 3042407606\nProducto en BO','Pedido: 3042407605\nNo se pudo ingresar el pedido. Producto en BO']){const s=setup({body:{text,from:CS,authentication:{dmarc:'pass'}}});mockRetencion(s);await handle(entry(),s.deps);assert.equal(registrations(s).length,0);assert.ok(s.calls.find(c=>c.name==='pago_gestion_registrar_ambigua'));}});
+
+for(const msg of [
+ 'Pedido ingresado: 3041234567\nPedido quedará retenido a la espera de confirmación del comprobante por parte de Cobranzas',
+ 'INGRESADO 3041234567 *PERO RETENIDO*\n@.M.CL.CobranzasChile Favor revisar pago paciente 47514525',
+ 'INGRESADO 3041234567 *PERO RETENIDO*\nFavor revisar pago de paciente 47516242'
+])test('Customer confirma SAP en espera financiera: '+msg,async()=>{const s=setup({body:{text:msg,from:CS,authentication:{dmarc:'pass'}}});await handle(entry(),s.deps);assert.equal(s.calls.filter(c=>c.name==='pago_gestion_retencion').length,0);assert.equal(registrations(s).length,1);assert.equal(registrations(s)[0].args.p_valor,'3041234567');assert.equal(registrations(s)[0].args.p_tipo,'sap');assert.ok(!s.calls.find(c=>c.name==='pago_gestion_observacion_finanzas'));});
