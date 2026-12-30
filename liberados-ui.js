@@ -6,12 +6,23 @@
   var errors={sesion_requerida:'Tu sesión venció. Vuelve a ingresar.',sin_permiso_sincronizar:'Tu cuenta no tiene permiso para esta sincronización.',archivo_tamano_invalido:'Selecciona un ZIP o TXT de hasta 5 MB.',zip_requiere_un_txt:'El ZIP debe contener una sola exportación TXT.',codificacion_invalida:'La codificación del texto no se pudo leer.',texto_corrupto:'El texto contiene caracteres dañados.',sin_mensajes_operativos:'No se encontraron avisos operativos con SAP de 10 dígitos que comiencen con 30.',exportacion_no_reconocida:'El archivo no tiene el formato de una exportación de WhatsApp.',cabecera_no_reconocida:'Hay una fecha o cabecera que requiere revisión.',sincronizacion_no_completada:'No se recibió confirmación de la sincronización. Puedes cargar de nuevo el mismo archivo; los mensajes aplicados no se duplicarán.'};
   function h(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
   function root(){return document.getElementById('liberados-dialog');}
+  // Only notices with a current exact association in the recetarios are operational.
+  // A missing field (older backend) falls back conservatively, rather than hiding exceptions.
+  function resumenOperativo(data){
+    var vinculados=(data.filas||[]).filter(function(r){return typeof r.asociaciones_recetario==='number'?r.asociaciones_recetario>0:r.resultado!=='sap_sin_pedido';});
+    var excepciones=vinculados.filter(function(r){return normal.indexOf(r.resultado)<0;});
+    var pendientes=new Set(excepciones.map(function(r){return r.sap;}));
+    var actualizados=new Set(vinculados.filter(function(r){return r.resultado==='actualizado'&&!pendientes.has(r.sap);}).map(function(r){return r.sap;}));
+    var gestionados=new Set(vinculados.filter(function(r){return normal.indexOf(r.resultado)>=0&&r.resultado!=='actualizado'&&!pendientes.has(r.sap)&&!actualizados.has(r.sap);}).map(function(r){return r.sap;}));
+    var seen=new Set();
+    var filas=excepciones.filter(function(r){var key=r.sap+'|'+r.resultado;if(seen.has(key))return false;seen.add(key);return true;});
+    return {actualizados:actualizados.size,gestionados:gestionados.size,pendientes:pendientes.size,filas:filas};
+  }
   function render(){
     var el=root();if(!el)return;
-    var rows=result?result.filas.filter(function(r){return normal.indexOf(r.resultado)<0;}):[];
-    var summary=result?Object.keys(result.contadores).map(function(k){return '<li>'+h(labels[k]||k)+': <b>'+Number(result.contadores[k])+'</b></li>';}).join(''):'';
-    var repeated=result&&result.parser?Number(result.parser.duplicate_lines||0)+Number(result.parser.repeated_sap_notices||0):0;
-    if(repeated)summary+='<li>Avisos repetidos en el archivo: <b>'+repeated+'</b> (sin duplicar efectos)</li>';
+    var operativo=result?resumenOperativo(result):null;
+    var rows=operativo?operativo.filas:[];
+    var summary=operativo?'<li>Pedidos actualizados: <b>'+operativo.actualizados+'</b></li><li>Pedidos ya gestionados: <b>'+operativo.gestionados+'</b></li><li>Pedidos pendientes de revisión: <b>'+operativo.pendientes+'</b></li>':'';
     el.innerHTML='<div role="dialog" aria-modal="true" aria-labelledby="liberados-title" style="background:white;border-radius:14px;padding:24px;width:min(850px,96vw);max-height:90vh;overflow:auto;">'+
       '<div style="display:flex;align-items:start;justify-content:space-between;gap:12px;"><h2 id="liberados-title" style="margin:0 0 12px;font-size:19px;">Pedidos liberados por Finanzas</h2><button id="liberados-close" class="btn-logout" '+(busy?'disabled':'')+'>Cerrar</button></div>'+
       '<p style="font-size:13px;">Exporta «Pedidos Liberados» desde WhatsApp sin multimedia y selecciona el ZIP o TXT.</p>'+
@@ -19,7 +30,7 @@
       '<label style="display:block;font-size:13px;margin:16px 0;">Archivo ZIP o TXT (máximo 5 MB)<input id="liberados-file" type="file" accept=".zip,.txt" '+(busy?'disabled':'')+' style="display:block;margin-top:8px;max-width:100%;"></label>'+
       '<div style="font-size:12px;margin:8px 0;">'+(file?'Archivo seleccionado: '+h(file.name):'Sin archivo seleccionado')+'</div>'+
       '<button id="liberados-run" class="btn-primary" style="width:auto;" '+(busy||!file?'disabled':'')+'>'+(busy?'Sincronizando…':'Sincronizar pedidos liberados')+'</button>'+
-      '<div aria-live="polite">'+(error?'<p style="color:#991b1b;">'+h(error)+'</p>':'')+(result?'<h3 style="font-size:15px;">Resultado</h3><ul style="font-size:13px;line-height:1.8;">'+summary+'</ul><p style="font-size:12px;">Referencia: '+h(result.importacion_id)+' · Zona horaria: America/Santiago</p>'+(result.archivo_repetido?'<p style="font-size:12px;">Este archivo ya se había cargado. Se conservaron las liberaciones anteriores.</p>':'')+'<details '+(rows.length?'open':'')+'><summary>Excepciones que requieren revisión ('+rows.length+')</summary><div style="overflow:auto;margin-top:12px;"><table><thead><tr><th>SAP</th><th>Cotización</th><th>Motivo</th><th>Autor informado</th></tr></thead><tbody>'+rows.map(function(r){return '<tr><td>'+h(r.sap)+'</td><td>'+h(r.numero||'Sin asociación')+'</td><td>'+h(labels[r.resultado]||r.resultado)+'</td><td>'+h(r.autor)+'</td></tr>';}).join('')+'</tbody></table></div></details>':'')+'</div></div>';
+      '<div aria-live="polite">'+(error?'<p style="color:#991b1b;">'+h(error)+'</p>':'')+(result?'<h3 style="font-size:15px;">Resultado</h3><ul style="font-size:13px;line-height:1.8;">'+summary+'</ul><p style="font-size:12px;">Referencia: '+h(result.importacion_id)+' · Zona horaria: America/Santiago</p>'+(result.archivo_repetido?'<p style="font-size:12px;">Este archivo ya se había cargado. Se conservaron las liberaciones anteriores.</p>':'')+(rows.length?'<details open><summary>Pedidos que requieren revisión ('+operativo.pendientes+')</summary><div style="overflow:auto;margin-top:12px;"><table><thead><tr><th>SAP</th><th>Cotización</th><th>Motivo</th><th>Autor informado</th></tr></thead><tbody>'+rows.map(function(r){return '<tr><td>'+h(r.sap)+'</td><td>'+h(r.numero||(r.asociaciones_recetario>1?'Varias cotizaciones':'Sin asociación'))+'</td><td>'+h(labels[r.resultado]||r.resultado)+'</td><td>'+h(r.autor)+'</td></tr>';}).join('')+'</tbody></table></div></details>':'<p style="font-size:13px;color:#176844;">No hay pedidos vinculados que requieran revisión.</p>'):'')+'</div></div>';
     document.getElementById('liberados-close').onclick=function(){if(!busy){el.remove();file=null;}};
     document.getElementById('liberados-file').onchange=function(e){file=e.target.files[0]||null;result=null;error='';render();};
     document.getElementById('liberados-run').onclick=run;
