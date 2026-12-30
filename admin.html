@@ -1662,7 +1662,7 @@ function renderDashboard() {
           '<select id="filtro-institucion"></select>' +
           '<select id="filtro-estado"></select>' +
           '<button class="btn-export" id="btn-seg-imp" onclick="segImpAlternar()">🎯 Seguimiento implantes</button>' +
-          (accesoSincronizarLiberados ? '<button class="btn-export" onclick="abrirSincronizacionLiberados()">Sincronizar pedidos liberados</button>' : '') +
+          (accesoSincronizarLiberados ? '<button class="btn-export" onclick="abrirSincronizacionLiberados()">Sincronizar pedidos liberados</button><button class="btn-export" onclick="abrirControlRecepcion()">Control de recepción</button>' : '') +
           '<button class="btn-export" id="btn-exportar">📊 Exportar a Excel</button>' +
         '</div>' +
       '</div>' +
@@ -6002,6 +6002,7 @@ sb.auth.onAuthStateChange(function (event, session) {
     miPerfil = null;
     accesoSincronizarLiberados = false;
     if (window.cerrarSincronizacionLiberados) window.cerrarSincronizacionLiberados();
+    cerrarControlRecepcion();
     leadsLimpiar(); // COMPLEMENTO Leads Digital
     if (channel) { sb.removeChannel(channel); channel = null; }
     renderLogin();
@@ -6140,6 +6141,41 @@ async function cargarNumeroPedidoSap(id) {
    }else ret.textContent=d?.liberado?'Retención resuelta por reconfirmación de Customer.':'';
   }
  }catch(_){if(document.getElementById('sap-pedido-'+id)===el)el.textContent='No se pudo consultar. Cierra y vuelve a abrir la ficha.';}
+}
+
+
+function cerrarControlRecepcion(){
+  const dialog=document.getElementById('control-recepcion-dialog');
+  if(dialog){if(dialog.open)dialog.close();dialog.remove();}
+}
+const RECEPCION_MOTIVOS={retencion_activa:'Retención operativa activa',sin_gestion:'Sin gestión de correo creada',envio_no_confirmado:'Envío de correo no confirmado',error_tecnico_recepcion:'Error técnico de recepción',autenticacion_no_verificada:'Autenticación o remitente no verificado',respuesta_ambigua:'Respuesta ambigua · revisar correo',sin_contenido_accionable:'Correo recibido sin contenido procesable',sin_evento_de_respuesta:'Sin evento registrado · contrastar con correo',sin_sap_con_antecedentes:'Sin SAP · existen antecedentes para revisar'};
+async function abrirControlRecepcion(){
+  if(!accesoSincronizarLiberados)return;
+  cerrarControlRecepcion();
+  const uid=miIdMetricas;
+  const d=document.createElement('dialog');d.id='control-recepcion-dialog';
+  d.style.cssText='width:min(920px,94vw);max-width:94vw;max-height:88vh;border:1px solid #d9e5e6;border-radius:14px;padding:20px;overflow:auto;background:#fff;color:#171717;';
+  d.setAttribute('aria-labelledby','recepcion-title');
+  d.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;"><h2 id="recepcion-title" style="margin:0;font-size:20px;">Control de recepción de correos</h2><button class="btn-logout" type="button" id="recepcion-cerrar">Cerrar</button></div><div id="recepcion-contenido" aria-live="polite" style="margin-top:14px;">Consultando incidencias...</div>';
+  document.body.appendChild(d);
+  d.querySelector('#recepcion-cerrar').addEventListener('click',cerrarControlRecepcion);
+  d.addEventListener('close',()=>d.remove(),{once:true});d.showModal();
+  const out=d.querySelector('#recepcion-contenido');
+  try{
+    const {data,error}=await sb.rpc('pago_recepcion_control');
+    if(!d.isConnected||uid!==miIdMetricas||!accesoSincronizarLiberados)return;
+    if(error)throw Error('No disponible');
+    const pedidos=Array.isArray(data?.pedidos)?data.pedidos:[];
+    const eventos=Array.isArray(data?.recepcion_7d)?data.recepcion_7d:[];
+    const atrasados=pedidos.filter(x=>x.horas!=null&&Number(x.horas)>=24).length;
+    const filas=pedidos.map(x=>'<tr><td>'+esc(x.numero||'—')+'</td><td>'+esc(x.institucion_codigo||'—')+'</td><td>'+esc(x.estado||'—')+'</td><td style="white-space:nowrap;'+(x.horas!=null&&Number(x.horas)>=24?'color:#991b1b;font-weight:700;':'')+'">'+esc(x.horas==null?'Sin fecha':String(x.horas)+' h')+'</td><td>'+esc(RECEPCION_MOTIVOS[x.motivo]||'Revisar antecedentes')+(x.recepcion_resultado?'<br><small>Recepción: '+esc(x.recepcion_resultado)+'</small>':'')+'</td></tr>').join('');
+    const re=eventos.map(x=>'<tr><td>'+esc(x.resultado||'—')+'</td><td>'+esc(x.asociado?'Vinculado':'Sin asociación')+'</td><td>'+esc(String(x.http_status||''))+'</td><td>'+esc(String(x.cantidad||0))+'</td></tr>').join('');
+    out.innerHTML='<p style="font-size:13px;color:#52636a;">Consulta de solo lectura. Un pago informado no equivale a liberación financiera. La falta de un evento no prueba que Customer Service no haya respondido.</p>'+
+      '<div style="display:flex;gap:12px;flex-wrap:wrap;margin:12px 0;"><div style="flex:1;min-width:140px;background:#f1f5f9;border-radius:8px;padding:12px;"><b style="font-size:25px;">'+pedidos.length+'</b><br>Pagos completos sin SAP</div><div style="flex:1;min-width:140px;background:#fff7ed;border-radius:8px;padding:12px;"><b style="font-size:25px;color:#9a3412;">'+atrasados+'</b><br>24 h o más desde el último pago</div></div>'+
+      '<div style="overflow:auto;"><table><thead><tr><th>Cotización</th><th>Institución</th><th>Estado</th><th>Antigüedad</th><th>Motivo</th></tr></thead><tbody>'+ (filas||'<tr><td colspan="5">No hay pedidos en esta situación.</td></tr>')+'</tbody></table></div>'+
+      '<h3 style="margin-top:22px;">Registro de recepción · últimos 7 días</h3><p style="font-size:12px;color:#52636a;">Solo webhooks de correo verificados desde la activación del registro. Los avisos sin asociación no cuentan como pedidos pendientes.</p>'+
+      '<div style="overflow:auto;"><table><thead><tr><th>Resultado</th><th>Asociación</th><th>HTTP</th><th>Cantidad</th></tr></thead><tbody>'+(re||'<tr><td colspan="4">Todavía no hay registros de recepción en este período.</td></tr>')+'</tbody></table></div>';
+  }catch(_){if(d.isConnected)out.textContent='No se pudo cargar el control. Cierra y vuelve a abrir para reintentar.';}
 }
 
 </script>
