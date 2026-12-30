@@ -983,6 +983,7 @@ async function copiarGestionCompleta(id, btn) {
 }
 
 function exportarExcel(rows) {
+  if (!puedeExportarCotizaciones()) return;
   if (!rows.length) { alert('No hay cotizaciones para exportar con los filtros actuales.'); return; }
 
   const hojaCotizaciones = rows.map(function (c) {
@@ -1041,6 +1042,13 @@ function exportarExcel(rows) {
 }
 
 function esSuperAdmin() { return !!(miPerfil && miPerfil.es_super_admin); }
+// Restricciones del panel de Cotizaciones. La RPC de seguimiento también valida identidad en servidor.
+function puedeExportarCotizaciones() {
+  return !!(miPerfil && miIdMetricas && miCorreoMetricas && miIdMetricas !== '6973609a-cd2c-427b-a6fa-23e0105365cb' && miCorreoMetricas !== 'valesca.neira@straumann.com');
+}
+function puedeVerSeguimientoImplantes() {
+  return miIdMetricas === 'd4e43b8f-09fe-4dc6-ba3a-7d88df27a0d1' && puedeVerMisTiempos();
+}
 
 function calcDash(datos) {
   // Usar hora local del navegador para clasificar correctamente con DST de Chile
@@ -1661,9 +1669,9 @@ function renderDashboard() {
           '<input id="filtro-paciente-rut" type="text" name="filtro-paciente-rut-' + Date.now() + '" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Buscar por paciente o RUT..." value="' + esc(filtroPacienteRut) + '" style="padding:7px 10px;border-radius:7px;border:1px solid var(--border);font-size:13px;min-width:200px;">' +
           '<select id="filtro-institucion"></select>' +
           '<select id="filtro-estado"></select>' +
-          '<button class="btn-export" id="btn-seg-imp" onclick="segImpAlternar()">🎯 Seguimiento implantes</button>' +
+          (puedeVerSeguimientoImplantes() ? '<button class="btn-export" id="btn-seg-imp" onclick="segImpAlternar()">🎯 Seguimiento implantes</button>' : '') +
           (accesoSincronizarLiberados ? '<button class="btn-export" onclick="abrirSincronizacionLiberados()">Sincronizar pedidos liberados</button><button class="btn-export" onclick="abrirControlRecepcion()">Control de recepción</button>' : '') +
-          '<button class="btn-export" id="btn-exportar">📊 Exportar a Excel</button>' +
+          (puedeExportarCotizaciones() ? '<button class="btn-export" id="btn-exportar">📊 Exportar a Excel</button>' : '') +
         '</div>' +
       '</div>' +
       '<div id="seg-imp-box"></div>' +
@@ -1694,8 +1702,9 @@ function renderDashboard() {
   }
 
   document.getElementById('btn-logout').addEventListener('click', doLogout);
-  document.getElementById('btn-exportar').addEventListener('click', function () { exportarExcel(visiblesCotizacionesActuales); });
-  if (segImp.abierto) segImpPintar();
+  const btnExportar = document.getElementById('btn-exportar');
+  if (btnExportar) btnExportar.addEventListener('click', function () { exportarExcel(visiblesCotizacionesActuales); });
+  if (puedeVerSeguimientoImplantes() && segImp.abierto) segImpPintar();
 }
 
 // ============================================================
@@ -4547,20 +4556,25 @@ function impCotMontar() { if (!impCot.cargado && !impCot.cargando) impCotCargar(
 
 // ---- Seguimiento (pestana Cotizaciones) ----
 async function segImpAlternar() {
+  if (!puedeVerSeguimientoImplantes()) return;
   segImp.abierto = !segImp.abierto;
   segImpPintar();
   if (segImp.abierto && !segImp.cargado && !segImp.cargando) await segImpCargar();
 }
 async function segImpCargar() {
+  if (!puedeVerSeguimientoImplantes()) return;
+  const uid = miIdMetricas;
   segImp.cargando = true; segImp.error = ''; segImpPintar();
   try {
     const { data, error } = await sb.rpc('seguimiento_implantes_recetario', { p_marca_grupo: null, p_institucion: null });
+    if (!puedeVerSeguimientoImplantes() || uid !== miIdMetricas) return;
     if (error) throw error;
     segImp.datos = data || []; segImp.cargado = true;
-  } catch (e) { segImp.datos = []; segImp.error = 'No se pudo cargar el seguimiento de implantes.'; }
+  } catch (e) { if (!puedeVerSeguimientoImplantes() || uid !== miIdMetricas) return; segImp.datos = []; segImp.error = 'No se pudo cargar el seguimiento de implantes.'; }
   segImp.cargando = false; segImpPintar();
 }
 function segImpFiltrados() {
+  if (!puedeVerSeguimientoImplantes()) return [];
   return segImp.datos.filter(function (r) {
     if (segImp.inst !== 'Todas' && r.institucion_codigo !== segImp.inst) return false;
     if (segImp.marca === 'Straumann' && impNum(r.unid_straumann) <= 0) return false;
@@ -4570,6 +4584,7 @@ function segImpFiltrados() {
 }
 function segImpPintar() {
   var box = document.getElementById('seg-imp-box'); if (!box) return;
+  if (!puedeVerSeguimientoImplantes()) { box.innerHTML = ''; return; }
   var btn = document.getElementById('btn-seg-imp');
   if (btn) btn.classList.toggle('active', segImp.abierto);
   if (!segImp.abierto) { box.innerHTML = ''; return; }
@@ -4602,6 +4617,7 @@ function segImpPintar() {
   sm.addEventListener('change', function (e) { segImp.marca = e.target.value; segImpPintar(); });
   si.addEventListener('change', function (e) { segImp.inst = e.target.value; segImpPintar(); });
   document.getElementById('btn-seg-imp-xls').addEventListener('click', function () {
+    if (!puedeVerSeguimientoImplantes()) return;
     exportarMatrizExcel(rows, [
       { label: 'Institución', key: 'institucion_codigo' }, { label: 'N° Cotización', key: 'numero' }, { label: 'Doctor', key: 'doctor' },
       { label: 'Paciente', key: 'paciente' }, { label: 'Estado', key: 'estado' }, { label: 'Unidades Straumann', key: 'unid_straumann' },
@@ -6000,6 +6016,7 @@ sb.auth.onAuthStateChange(function (event, session) {
     cargarMiPerfil().then(cargarCotizaciones);
   } else {
     miPerfil = null;
+    segImp = { abierto: false, datos: [], cargando: false, error: '', cargado: false, marca: 'Todas', inst: 'Todas' };
     accesoSincronizarLiberados = false;
     if (window.cerrarSincronizacionLiberados) window.cerrarSincronizacionLiberados();
     cerrarControlRecepcion();
@@ -6013,6 +6030,7 @@ async function cargarMiPerfil() {
   try {
     const { data: userData } = await sb.auth.getUser();
     if (!userData || !userData.user) { miPerfil = null; return; }
+    if (miIdMetricas && miIdMetricas !== userData.user.id) segImp = { abierto: false, datos: [], cargando: false, error: '', cargado: false, marca: 'Todas', inst: 'Todas' };
     miCorreoMetricas = String(userData.user.email || '').toLowerCase();
     miIdMetricas = userData.user.id;
     const { data, error } = await sb.from('admin_perfiles')
@@ -6106,7 +6124,7 @@ async function mtCargarReporte(offset) {
   } catch(e){if(el.isConnected && puedeVerMisTiempos())el.textContent=e.message;}
 }
 sb.auth.onAuthStateChange((event,session)=>{
-  if(!session || (miIdMetricas && session.user.id!==miIdMetricas)) {miCorreoMetricas='';miIdMetricas='';mtCerrar();document.querySelectorAll('[id^="mt-"]').forEach(el=>{el.textContent='';});}
+  if(!session || (miIdMetricas && session.user.id!==miIdMetricas)) {miCorreoMetricas='';miIdMetricas='';segImp={abierto:false,datos:[],cargando:false,error:'',cargado:false,marca:'Todas',inst:'Todas'};mtCerrar();document.querySelectorAll('[id^="mt-"]').forEach(el=>{el.textContent='';});}
 });
 
 
