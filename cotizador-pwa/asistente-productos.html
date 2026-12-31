@@ -18,8 +18,62 @@ function addProducts(parent,items){let n=0;for(const p of Array.isArray(items)?i
 function renderAI(parent,data){const items=Array.isArray(data.items)?data.items:[];if(!items.length)parent.append(el("p","No se identificó una referencia. Reformula la consulta o utiliza búsqueda directa.","muted"));for(const item of items){const wrap=el("div");wrap.append(el("h2",item.request_text||"Producto"),el("span",statuses[item.status]||"Revisar coincidencias","tag"+(item.status==="exact_match"?" exact":"")));if(!addProducts(wrap,item.candidates))wrap.append(el("p","Indica marca, familia o dimensiones para acotar.","muted"));parent.append(wrap);}for(const c of Array.isArray(data.clarifications)?data.clarifications:[])parent.append(el("p",c,"muted"));}
 function renderCatalog(parent,rows){const n=addProducts(parent,rows);if(!n)parent.append(el("p","No se encontraron productos. Prueba un código exacto o menos palabras.","muted"));if(n===30)parent.append(el("p","Primeros 30 resultados. Agrega datos para acotar.","muted"));}
 async function queryAI(q){const {data}=await sb.auth.getSession();const session=data?.session;if(!session||!allowed.has(session.user.id))throw Error("Acceso no disponible.");const resp=await fetch(SUPABASE_URL+"/functions/v1/cotizador-ia-v2",{method:"POST",headers:{"Authorization":"Bearer "+session.access_token,"Content-Type":"application/json"},body:JSON.stringify({texto:q})});if(!resp.ok){if(resp.status===401||resp.status===403)throw Error("La IA aún no está habilitada para esta cuenta. Usa búsqueda directa.");if(resp.status===429)throw Error("Límite de consultas alcanzado. Usa búsqueda directa.");throw Error("IA no disponible en este momento. Usa búsqueda directa.");}const r=await resp.json();if(!r.ok)throw Error("No se pudo completar la consulta IA.");return r;}
-async function queryCatalog(q){const {data,error}=await sb.rpc("listar_productos_comercial_catalogo",{p_marca:null,p_familia_id:null,p_busqueda:q,p_limite:30,p_offset:0});if(error)throw Error("No se pudo consultar el catálogo.");return data||[];}
-async function submit(e){e.preventDefault();const q=$("query").value.trim();if(!access||busy||!q||q.length>800)return;const id=++requestId,used=mode;busy=true;$("submit").disabled=true;$("status").textContent="Consultando…";const turn=el("article",undefined,"turn");turn.append(el("div",used==="ai"?"Asistente IA":"Búsqueda directa","muted"),el("div",q,"query"));$("history").prepend(turn);try{const r=used==="ai"?await queryAI(q):await queryCatalog(q);if(id!==requestId||!access)return;if(used==="ai")renderAI(turn,r);else renderCatalog(turn,r);turn.append(el("p","Fuente: catálogo comercial SAP. No acredita stock ni compatibilidad clínica.","muted"));}catch(err){if(id===requestId&&access){turn.append(el("p",err.message||"Error de consulta.","error"));if(used==="ai"){const b=el("button","Buscar directamente");b.onclick=()=>{if(busy)return;setMode("catalog");$("query").value=q;$("form").requestSubmit();};turn.append(b);}}}finally{if(id===requestId){busy=false;$("submit").disabled=false;$("status").textContent="";}}}
+
+function normalizeProductText(s){return String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/(\d),(\d)/g,"$1.$2").replace(/[×]/g,"x");}
+function codeKey(s){return String(s||"").toUpperCase().replace(/[.\-\s]/g,"");}
+function extractProductCodes(q){return [...new Set((String(q).toUpperCase().match(/\b(?:[0-9]{2,6}\.[0-9]{3,8}[A-Z0-9]*|[A-Z]{2,5}-[0-9]{4,12}[A-Z0-9]*)\b/g)||[]))];}
+function planProductQuery(q){
+ const n=normalizeProductText(q),codes=extractProductCodes(q);
+ if(codes.length)return {kind:"code",codes,description:"Búsqueda exacta de referencia"};
+ const brands=[];if(/\b(?:neodent|grand\s+morse|ngm|gm|hs)\b/.test(n))brands.push("Neodent");if(/\b(?:blc|blx|tlx|tlc)\b/.test(n))brands.push("Straumann");if(/\bblt\b/.test(n))brands.push("BLT");if(/\bstraumann\b/.test(n)&&!brands.includes("BLT")&&!brands.includes("Straumann"))brands.push("Straumann","BLT");
+ if(/\b(?:nuvo)\b/.test(n))return {kind:"unavailable",description:"No se identificó esta marca en el catálogo conectado. No se sustituirá por otra marca."};
+ if(/\b(?:no|excepto|sin)\s+(?:neodent|straumann|gm|ngm|blx|blc|blt)\b/.test(n))return null;
+ const platform=/\bngm\b/.test(n)?"ngm":/\b(?:grand\s+morse|gm)\b/.test(n)?"gm":/\bhs\b/.test(n)?"hs":/\b(?:blx|blc)\b/.test(n)?(n.match(/\b(blx|blc)\b/)[1]):/\bblt\b/.test(n)?"blt":null;
+ const rules=[
+ {hit:/\b(?:scan\s*bod(?:y|ies)|escane\w*|scanpost|cuerpo\s+de\s+referencia)\b/,terms:["scanbody","escaneado","scanpost"],label:"Cuerpo de escaneo / transfer para escaneado",desc:/scanbody|escanead|scanpost/},
+ {hit:/\b(?:cerrar|cierre|cobertura|cover\s*screw|tapa\s+(?:de\s+)?(?:implante|cierre)|casquillo\s+de\s+cierre)\b/,terms:["cobertura","cierre"],label:"Tornillo de cobertura / cierre",desc:/tornillo.*(?:cobertura|cierre)|casquillo.*cierre|tapa.*cierre/},
+ {hit:/\b(?:membran\w*|membrane)\b/,terms:["membran"],label:"Membranas de biomateriales",desc:/membran/},
+ {hit:/\b(?:cicatriz\w*|formar\s+la\s+encia|pilar\s+de\s+cicatrizacion|healing\s+abutment)\b/,terms:["cicatrizador","cicatrizacion","healing"],label:"Cicatrizadores",desc:/cicatriz|healing/},
+ {hit:/\b(?:base\s+de\s+titanio|ti\s*base|variobase)\b/,terms:["base de titanio","variobase"],label:"Bases de titanio",desc:/base.*titanio|variobase/},
+ {hit:/\b(?:transfer\s+de\s+impresion|toma\s+de\s+impresion|cofia\s+de\s+impresion)\b/,terms:["impresion","transfer"],label:"Componentes de impresión",desc:/impresion|transfer/}
+ ];
+ const matches=rules.filter(r=>r.hit.test(n));
+ if(matches.length!==1)return null;
+ const rule=matches[0];
+ const dims=[...new Set([...n.matchAll(/\b(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)\b/g)].flatMap(m=>[m[1],m[2]]).concat([...n.matchAll(/\b(\d+(?:\.\d+)?)\s*mm\b/g)].map(m=>m[1])))];
+ return {kind:"semantic",terms:rule.terms,description:rule.label,brands,platform,desc:rule.desc,implantOnly:rule.label.startsWith("Cuerpo")&&/\bimplante\b/.test(n),dimensions:dims};
+}
+function matchesPlan(row,p){
+ const d=normalizeProductText(row.descripcion),family=normalizeProductText(row.familia),brand=row.marca;
+ if(p.brands.length&&!p.brands.includes(brand))return false;
+ if(!p.desc.test(d))return false;
+ if(p.platform){const rp=new RegExp("\\b"+p.platform+"\\b");if(!rp.test(d)&&!((p.platform==="blx"||p.platform==="blc"||p.platform==="blt")&&rp.test(family)))return false;}
+ if(p.implantOnly&&!/\bimplante\b/.test(d))return false;
+ if(p.dimensions.length){const nums=d.match(/\d+(?:\.\d+)?/g)||[];if(!p.dimensions.every(v=>nums.some(x=>Number(x)===Number(v))))return false;}
+ return true;
+}
+async function queryInterpreted(q){
+ const p=planProductQuery(q);if(!p)return null;
+ if(p.kind==="unavailable")return {title:p.description,rows:[],kind:p.kind};
+ if(p.kind==="code"){
+  const batches=await Promise.all(p.codes.map(code=>queryCatalog(code)));
+  const rows=batches.flatMap((batch,i)=>batch.filter(row=>codeKey(row.codigo)===codeKey(p.codes[i])));
+  return {title:p.description,rows,kind:p.kind,missing:p.codes.filter(code=>!rows.some(row=>codeKey(row.codigo)===codeKey(code)))};
+ }
+ const batches=await Promise.all(p.terms.map(t=>queryCatalog(t,null,200)));
+ const seen=new Set();const rows=batches.flat().filter(row=>{const id=row.producto_id||[row.codigo,row.descripcion,row.marca].join("|");if(seen.has(id)||!matchesPlan(row,p))return false;seen.add(id);return true;});
+ return {title:p.description,rows:rows.slice(0,30),kind:p.kind,total:rows.length,platform:p.platform,dimensions:p.dimensions};
+}
+function renderInterpreted(parent,result){
+ parent.append(el("h2",result.title),el("span",result.kind==="code"?"Referencia consultada directamente":"Interpretación por términos del catálogo","tag"+(result.kind==="code"&&result.rows.length===1?" exact":"")));
+ const count=addProducts(parent,result.rows);if(!count)parent.append(el("p","No se encontraron referencias que cumplan los criterios. No se sustituirán la marca, plataforma o dimensiones.","muted"));
+ if(result.missing?.length)parent.append(el("p","No encontrado: "+result.missing.join(", "),"muted"));
+ if(result.kind==="semantic"&&count)parent.append(el("p","Estas son posibilidades, no una selección definitiva. Confirma la plataforma, variante y medidas.","muted"));
+ if(result.total>30)parent.append(el("p","Se muestran los primeros 30 resultados. Añade una medida o plataforma para acotar.","muted"));
+}
+
+async function queryCatalog(q,brand=null,limit=30){const {data,error}=await sb.rpc("listar_productos_comercial_catalogo",{p_marca:brand,p_familia_id:null,p_busqueda:q,p_limite:limit,p_offset:0});if(error)throw Error("No se pudo consultar el catálogo.");return data||[];}
+async function submit(e){e.preventDefault();const q=$("query").value.trim();if(!access||busy||!q||q.length>800)return;const id=++requestId,used=mode;busy=true;$("submit").disabled=true;$("status").textContent="Consultando…";const turn=el("article",undefined,"turn");turn.append(el("div",used==="ai"?"Asistente IA":"Búsqueda directa","muted"),el("div",q,"query"));$("history").prepend(turn);try{const interpreted=used==="ai"?await queryInterpreted(q):null;const r=interpreted?null:used==="ai"?await queryAI(q):await queryCatalog(q);if(id!==requestId||!access)return;if(interpreted)renderInterpreted(turn,interpreted);else if(used==="ai")renderAI(turn,r);else renderCatalog(turn,r);turn.append(el("p","Fuente: catálogo comercial SAP. No acredita stock ni compatibilidad clínica.","muted"));}catch(err){if(id===requestId&&access){turn.append(el("p",err.message||"Error de consulta.","error"));if(used==="ai"){const b=el("button","Buscar directamente");b.onclick=()=>{if(busy)return;setMode("catalog");$("query").value=q;$("form").requestSubmit();};turn.append(b);}}}finally{if(id===requestId){busy=false;$("submit").disabled=false;$("status").textContent="";}}}
 $("ai").onclick=()=>setMode("ai");$("catalog").onclick=()=>setMode("catalog");$("form").onsubmit=submit;$("clear").onclick=()=>{requestId++;busy=false;$("submit").disabled=false;$("status").textContent="";$("history").replaceChildren();$("query").value="";$("query").focus();};for(const q of ["035.9710S","Cicatrización Grand Morse","Implante BLX","Membrana colágeno"]){const b=el("button",q,"sample");b.onclick=()=>{$("query").value=q;$("query").focus();};$("examples").append(b);}
 sb.auth.onAuthStateChange(event=>{if(event==="SIGNED_OUT"){authId++;deny("Sesión cerrada. Inicia sesión de nuevo.");}else if(event==="SIGNED_IN"||event==="USER_UPDATED")setTimeout(boot,0);});boot();
 </script></body></html>
