@@ -186,6 +186,7 @@
   .cc-modal-field { margin-top:12px; }
   .cc-modal-field label { display:block; font-size:12px; font-weight:600; color:var(--muted); margin-bottom:4px; }
 </style>
+<script src="./product-search-engine-v1.js"></script>
 </head>
 <body>
 
@@ -871,13 +872,52 @@ function actualizarCabeceraFiltrosCatalogoDom() {
   }
 }
 
+
+const SMART_TECH_USERS = new Set(["d4e43b8f-09fe-4dc6-ba3a-7d88df27a0d1","871d25dd-2bf5-43ee-87ee-4c99153e0199","6973609a-cd2c-427b-a6fa-23e0105365cb"]);
+let smartOwner=null,smartContext=null,smartMessage="",smartEvidence=[],smartComparison=false;
+function smartCatalogEnabled(){return !!miUserId&&puedeCrearCotizaciones()&&!!globalThis.ProductSearchEngine;}
+function smartEvidenceEnabled(){return smartCatalogEnabled()&&SMART_TECH_USERS.has(miUserId);}
+function resetSmartCatalog(){smartContext=null;smartMessage="";smartEvidence=[];smartComparison=false;}
+function clearSmartCatalogSearch(){resetSmartCatalog();cotComState.busquedaCatalogo="";var field=document.getElementById("cc-input-busqueda-catalogo");if(field)field.value="";cargarProductosCatalogo(true);if(field)field.focus();}
+async function smartCatalogRows(term,limit){
+ const {data,error}=await sb.rpc("listar_productos_comercial_catalogo",{p_marca:null,p_familia_id:null,p_busqueda:term,p_limite:limit,p_offset:0});
+ if(error)throw error;return data||[];
+}
+async function smartGetEvidence(rows,token){
+ if(!smartEvidenceEnabled()||!rows.length)return;
+ try{
+  const {data,error}=await sb.from("asistente_catalogo_tecnico_piloto").select("marca,codigo,documento,edicion,paginas,pagina_validada,ficha_validada").in("codigo",[...new Set(rows.map(r=>r.codigo))]);
+  if(token!==catalogoBusquedaToken||!smartEvidenceEnabled())return;
+  if(!error)smartEvidence=data||[];
+ }catch(e){ /* El catálogo comercial no depende de la ficha técnica. */ }
+}
+function smartFichaHtml(p){
+ if(!smartEvidenceEnabled())return "";
+ const notes=smartEvidence.filter(n=>n.codigo===p.codigo&&n.marca===p.marca);
+ if(!notes.length)return "";
+ return '<details style="font-size:12px;margin:6px 0 0;padding:7px 9px;border:1px solid #d9e4e0;border-radius:6px;background:#f5faf7;"><summary style="cursor:pointer;font-weight:600;color:#047857;">'+(notes.some(n=>n.ficha_validada)?"Ficha técnica revisada":"Referencia localizada en catálogo")+'</summary>'+notes.map(n=>'<div style="margin-top:4px;">'+esc(n.ficha_validada||"Ficha técnica pendiente de revisión.")+'</div><div style="font-size:11px;color:#71717a;">'+esc(n.documento+" "+n.edicion+" · PDF pág. "+(n.pagina_validada||(n.paginas||[]).join(", ")))+'</div>').join("")+'</details>';
+}
+function smartComparisonHtml(){
+ if(!smartComparison||!smartEvidenceEnabled()||cotComState.productosCatalogo.length!==2)return "";
+ const rows=cotComState.productosCatalogo, facts=rows.map(p=>smartEvidence.find(n=>n.codigo===p.codigo&&n.marca===p.marca&&n.ficha_validada));
+ if(!facts.every(Boolean))return "";
+ function hyaFields(p){const d=p.descripcion;const t=d.match(/(corticoesponjoso|esponjoso)\s+(XS|S|L)/i),vol=d.match(/(\d+(?:[.,]\d+)?)\s*ml/i);return t&&vol?[t[1]+" "+t[2],vol[1]+" ml"]:null;}
+ const parsed=rows.map(hyaFields);
+ let explanation="";
+ if(parsed.every(Boolean)&&rows.every(p=>/maxgraft\s*\+hya/i.test(p.descripcion))){
+  explanation='<div style="margin:5px 0;">'+esc("Estructura/variante: "+parsed[0][0]+" frente a "+parsed[1][0]+". Presentación: "+parsed[0][1]+" frente a "+parsed[1][1]+".")+'</div>';
+ }
+ return '<div style="margin:5px 0 10px;padding:9px;border:1px solid #d9e4e0;border-radius:8px;background:#f5faf7;font-size:12px;"><strong>Comparación documentada</strong>'+explanation+facts.map((f,i)=>'<div style="margin-top:6px;"><strong>'+esc(rows[i].codigo)+'</strong> — '+esc(f.ficha_validada)+'</div><div style="font-size:11px;color:#71717a;">'+esc(f.documento+" "+f.edicion+" · PDF pág. "+f.pagina_validada)+'</div>').join("")+'</div>';
+}
+
 async function cargarProductosCatalogo(reiniciar) {
   // Cancela cualquier debounce pendiente -- si el usuario dispara una
   // busqueda manual (boton/Enter) mientras el debounce del input aun no
   // se ejecuto, esto evita que se dispare una segunda vez despues,
   // reiniciando visualmente la lista sin necesidad (parpadeo).
   if (catalogoBusquedaTimer) { clearTimeout(catalogoBusquedaTimer); catalogoBusquedaTimer = null; }
-  if (reiniciar) { cotComState.catalogoOffset = 0; cotComState.productosCatalogo = []; cotComState.catalogoHayMas = true; }
+  if(smartOwner!==miUserId){resetSmartCatalog();smartOwner=miUserId;}
+  if (reiniciar) { cotComState.catalogoOffset = 0; cotComState.productosCatalogo = []; cotComState.catalogoHayMas = true; smartMessage="";smartEvidence=[];smartComparison=false; }
   var miToken = ++catalogoBusquedaToken;
   cotComState.catalogoCargandoProductos = true;
   cotComState.catalogoErrorProductos = '';
@@ -889,6 +929,19 @@ async function cargarProductosCatalogo(reiniciar) {
     // temporalmente) para que la busqueda sea global sobre todo el
     // catalogo. Al borrar el texto, ambas vuelven a aplicarse solas.
     var hayBusquedaGlobal = !!(cotComState.busquedaCatalogo && cotComState.busquedaCatalogo.trim());
+    if(reiniciar&&hayBusquedaGlobal&&smartCatalogEnabled()){
+      let interpreted=null;
+      try { interpreted=await ProductSearchEngine.search(cotComState.busquedaCatalogo,smartContext,smartCatalogRows); } catch(e) { /* Preserve ordinary catalog search if interpretation fails. */ }
+      if(miToken!==catalogoBusquedaToken)return;
+      if(interpreted){
+        smartContext=interpreted.context; smartMessage=interpreted.message;smartComparison=!!interpreted.comparison;
+        cotComState.productosCatalogo=interpreted.rows;cotComState.catalogoHayMas=false;
+        await smartGetEvidence(interpreted.rows,miToken);
+        if(miToken!==catalogoBusquedaToken)return;
+        cotComState.catalogoCargandoProductos=false;actualizarResultadosCatalogoDom();return;
+      }
+    }
+    if(reiniciar)resetSmartCatalog();
     const { data, error } = await sb.rpc('listar_productos_comercial_catalogo', {
       p_marca: hayBusquedaGlobal ? null : (cotComState.marcaActiva || null),
       p_familia_id: hayBusquedaGlobal ? null : (cotComState.familiaActivaId || null),
@@ -902,6 +955,7 @@ async function cargarProductosCatalogo(reiniciar) {
     cotComState.productosCatalogo = cotComState.productosCatalogo.concat(filas);
     cotComState.catalogoHayMas = filas.length === 30;
     cotComState.catalogoOffset += filas.length;
+    if(hayBusquedaGlobal&&smartCatalogEnabled())await smartGetEvidence(cotComState.productosCatalogo,miToken);
   } catch (e) {
     if (miToken !== catalogoBusquedaToken) return;
     cotComState.productosCatalogo = [];
@@ -925,8 +979,12 @@ function actualizarResultadosCatalogoDom() {
 // funcionando exactamente igual, disparando de inmediato sin esperar.
 function cotComOnInputBusquedaCatalogo(valor) {
   cotComState.busquedaCatalogo = valor;
+  if(smartCatalogEnabled()){
+    ++catalogoBusquedaToken;smartMessage="";smartEvidence=[];smartComparison=false;
+    cotComState.productosCatalogo=[];cotComState.catalogoCargandoProductos=true;actualizarResultadosCatalogoDom();
+  }
   if (catalogoBusquedaTimer) clearTimeout(catalogoBusquedaTimer);
-  catalogoBusquedaTimer = setTimeout(function () { cargarProductosCatalogo(true); }, 300);
+  catalogoBusquedaTimer = setTimeout(function () { cargarProductosCatalogo(true); }, smartCatalogEnabled()?500:300);
 }
 
 function cotComAgregarProductoCatalogo(productoId) {
@@ -1355,7 +1413,7 @@ function construirResultadosCatalogo() {
     return '<div class="msg-error">⚠️ ' + esc(cotComState.catalogoErrorProductos) + '</div>';
   }
   if (cotComState.productosCatalogo.length === 0) {
-    return '<div class="empty-msg">Sin productos para este filtro.</div>';
+    return '<div class="empty-msg">'+esc(smartCatalogEnabled()&&smartMessage?smartMessage:'Sin productos para este filtro.')+'</div>';
   }
   var tarjetas = cotComState.productosCatalogo.map(function (p) {
     var yaEnCarrito = cotComState.carrito.some(function (ci) { return ci.producto_id === p.producto_id; });
@@ -1364,7 +1422,7 @@ function construirResultadosCatalogo() {
         '<div class="prod-code">' + esc(p.codigo) + (p.es_codigo_duplicado ? ' <span class="dup-tag">código duplicado</span>' : '') + '</div>' +
         '<div class="prod-desc">' + esc(p.descripcion) + '</div>' +
         '<div style="font-size:11px;color:#a1a1aa;margin-top:2px;">' + esc(p.familia) + '</div>' +
-        '<div class="prod-price-row"><span class="prod-price-new">' + fmt(p.precio_lista) + '</span></div>' +
+        '<div class="prod-price-row"><span class="prod-price-new">' + fmt(p.precio_lista) + '</span></div>' + smartFichaHtml(p) +
       '</div>' +
       '<button type="button" class="btn-add" onclick="cotComAgregarProductoCatalogo(\'' + p.producto_id + '\')">' + (yaEnCarrito ? '✓ Agregar otra unidad' : '+ Agregar') + '</button>' +
     '</div>';
@@ -1375,19 +1433,19 @@ function construirResultadosCatalogo() {
   } else if (cotComState.catalogoHayMas) {
     cargarMasHtml = '<button type="button" class="btn-outline" style="margin-top:8px;" onclick="cargarProductosCatalogo(false)">Cargar más</button>';
   }
-  return tarjetas + cargarMasHtml;
+  return (smartCatalogEnabled()&&smartMessage?'<div style="margin:0 0 8px;padding:8px;border-radius:6px;background:#f0f7f3;font-size:12px;">'+esc(smartMessage)+'</div>':'') + smartComparisonHtml() + tarjetas + cargarMasHtml;
 }
 
 function construirCardProductos() {
   if (!cotComState.catalogoCargado) { cargarCatalogoMarcasFamilias(); }
   return '<div class="card">' +
-    '<h2>🔍 Productos</h2>' +
+    '<h2>🔍 Productos'+(smartCatalogEnabled()?' <span style="font-size:11px;color:#047857;font-weight:600;">Búsqueda inteligente</span>':'')+'</h2>' +
     '<div id="cc-cabecera-filtros-catalogo">' + construirPestanasMarcaCatalogo() + '</div>' +
     '<div class="search-row">' +
       '<span id="cc-selector-familia-catalogo" style="display:contents;">' + construirSelectorFamiliaCatalogo() + '</span>' +
-      '<input type="text" id="cc-input-busqueda-catalogo" placeholder="Buscar dentro de esta marca..." value="' + esc(cotComState.busquedaCatalogo) + '">' +
-      '<button type="button" class="btn-add" style="width:auto;" onclick="cargarProductosCatalogo(true)">Buscar</button>' +
-    '</div>' +
+      '<input type="text" id="cc-input-busqueda-catalogo" placeholder="'+(smartCatalogEnabled()?'Código, nombre o lo que necesitas…':'Buscar dentro de esta marca...')+'" value="' + esc(cotComState.busquedaCatalogo).replace(/"/g, '&quot;') + '">' +
+      '<button type="button" class="btn-add" style="width:auto;" onclick="cargarProductosCatalogo(true)">Buscar</button>' + (smartCatalogEnabled()?'<button type="button" class="btn-outline" style="width:auto;" onclick="clearSmartCatalogSearch()">Limpiar</button>':'') +
+    '</div>' + (smartCatalogEnabled()?'<div class="cc-hint" style="margin:0 0 8px;">Busca por código, medidas o función. Solo información de productos; no incluyas datos de pacientes. Confirma referencia y compatibilidad.</div>':'') +
     '<div id="product-list-comercial" style="max-height:50vh;overflow-y:auto;padding-right:4px;">' + construirResultadosCatalogo() + '</div>' +
   '</div>';
 }

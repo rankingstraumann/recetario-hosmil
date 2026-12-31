@@ -48,7 +48,12 @@
 
   .search-row { display:flex; gap:8px; margin-bottom:14px; flex-wrap:wrap; }
   .search-row input { flex:1; min-width:200px; }
-  .search-row select { width:auto; min-width:160px; }
+  .search-row select { width:auto; min-width:120px; flex:1 1 120px; }
+  .search-row input { flex:3 1 240px; min-width:180px; }
+  .udp-search-btn,.udp-clear-btn { flex:0 0 auto; border:1px solid #d4d4d8; border-radius:8px; padding:9px 14px; font-size:13px; font-weight:700; cursor:pointer; }
+  .udp-search-btn { background:var(--red);color:white;border-color:var(--red); }
+  .udp-clear-btn { background:white;color:var(--ink); }
+  @media(max-width:550px){ .search-row input { flex-basis:100%; width:100%; } }
 
   .marca-toggle { display:flex; gap:6px; margin-bottom:12px; background:#f4f4f5; border-radius:10px; padding:4px; }
   .marca-btn { flex:1; border:none; background:none; padding:9px 12px; font-size:13px; font-weight:700; border-radius:8px; cursor:pointer; color:#71717a; }
@@ -166,15 +171,19 @@
       </div>
 
       <div class="card">
-        <h2>Recetario digital</h2>
+        <h2>Recetario digital <span style="font-size:11px;color:#047857;font-weight:500">Búsqueda inteligente</span></h2>
         <div class="marca-toggle" id="marca-toggle">
           <button type="button" class="marca-btn" data-marca="Straumann">Straumann BLC/BLX</button>
           <button type="button" class="marca-btn" data-marca="BLT">Straumann BLT</button>
         </div>
         <div class="search-row">
-          <input type="text" id="f-search" placeholder="Buscar por código o descripción (ej: 140.943, Ø 4.0 x 10)">
+          <input type="text" id="f-search" placeholder="Código, descripción, medidas o función" autocomplete="off">
           <select id="f-familia"></select>
+          <button type="button" class="udp-search-btn" id="udp-smart-search">Buscar</button>
+          <button type="button" class="udp-clear-btn" id="udp-smart-clear">Limpiar</button>
         </div>
+        <p style="font-size:12px;color:#71717a;margin:0 0 8px">Busca por código, medidas o función. Solo productos del convenio. Confirma referencia y compatibilidad con documentación oficial.</p>
+        <p id="udp-smart-status" role="status" aria-live="polite" hidden style="font-size:12px;background:#ecfdf5;color:#065f46;padding:9px;border-radius:6px;margin:0 0 8px"></p>
         <div id="product-list" style="max-height:60vh; overflow-y:auto; padding-right:4px;"></div>
       </div>
     </section>
@@ -214,6 +223,7 @@
 
 <div id="view-compartir" style="display:none;"></div>
 
+<script src="/cotizador-pwa/product-search-engine-v1.js"></script>
 <script>
 const SUPABASE_URL = 'https://gzimllusbxjorbsbtsse.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imd6aW1sbHVzYnhqb3Jic2J0c3NlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE5NDQ4NDcsImV4cCI6MjA5NzUyMDg0N30.DFq-_PY10hyr2QmMUXk-v8VW2LKYz3bAW37VCutwmzY';
@@ -246,6 +256,9 @@ function calcularPreviewLocal(familia, precioLista) {
   return Math.round(precioLista * (1 - d));
 }
 
+let udpSmartMasterReady = false, udpSmartContext = null, udpSearchRevision = 0, udpSearchTimer = null;
+function cancelarBusquedaPendiente(){ clearTimeout(udpSearchTimer); udpSearchTimer = null; ++udpSearchRevision; }
+function ejecutarBusqueda(){ cancelarBusquedaPendiente(); return renderProductList(true); }
 async function cargarCatalogoMaestro() {
   if (!usarCatalogoMaestro) {
     console.info('[catalogoMaestro] Modo embebido forzado por parámetro (?catalogoEmbebido=1).');
@@ -295,6 +308,7 @@ async function cargarCatalogoMaestro() {
         codigo: p.codigo,
         descripcion: p.descripcion,
         familia: p.familia,
+        marca: p.marca,
         precioLista: p.precioLista,
         precioFinal: precioFinalValido ? precioFinalRpc : calcularPreviewLocal(p.familia, p.precioLista),
       };
@@ -306,10 +320,12 @@ async function cargarCatalogoMaestro() {
 
     PRODUCTS.length = 0;
     PRODUCTS.push.apply(PRODUCTS, nuevos);
-    renderProductList();
+    udpSmartMasterReady = true;
+    ejecutarBusqueda();
 
     console.info('[catalogoMaestro] ACTIVO — ' + nuevos.length + ' productos cargados desde catálogo maestro.');
   } catch (e) {
+    ejecutarBusqueda();
     console.warn('[catalogoMaestro] FALLBACK — no se pudo cargar el catálogo maestro, se mantiene el catálogo embebido.', e);
   }
 }
@@ -644,12 +660,39 @@ function renderDoctorField() {
   }
 }
 
-function renderProductList() {
-  const filtered = productosFiltrados();
+async function renderProductList(smart = false) {
+  const revision = ++udpSearchRevision;
+  const lineaEspecial = false;
+  let filtered = productosFiltrados();
+  const q = state.search.trim(), status = document.getElementById('udp-smart-status');
+  let message = '';
+  if (smart && q && udpSmartMasterReady && globalThis.ProductSearchEngine) {
+    try {
+      const scope = PRODUCTS.filter(p => true);
+      const result = await ProductSearchEngine.search(q, udpSmartContext, async (term, limit) =>
+        scope.filter(p => ProductSearchEngine.codeKey(p.codigo) === ProductSearchEngine.codeKey(term) || coincideTodosLosTerminos(p, term)).slice(0, limit));
+      if (revision !== udpSearchRevision) return;
+      if (result) {
+        filtered = result.rows;
+        udpSmartContext = result.context;
+        message = result.message.replace('Pulsa Nueva consulta', 'Pulsa Limpiar');
+        if (result.comparison) message += ' · Compara las descripciones y confirma la ficha técnica oficial.';
+      } else { udpSmartContext = null; }
+    } catch(e) {
+      if (revision !== udpSearchRevision) return;
+      udpSmartContext = null;
+      message = 'Búsqueda inteligente no disponible; se mantiene la búsqueda habitual.';
+    }
+  } else if (smart && q) {
+    udpSmartContext = null;
+    message = 'Motor o maestro no disponible todavía. Se mantiene la búsqueda habitual.';
+  }
+  status.textContent = message;
+  status.hidden = !message;
   const grouped = agruparPorFamilia(filtered);
   const el = document.getElementById('product-list');
   if (Object.keys(grouped).length === 0) {
-    el.innerHTML = '<div class="empty-msg">No encontramos productos con ese criterio. Prueba con otro código o descripción.</div>';
+    el.innerHTML = message ? '<div class="empty-msg">'+esc(message)+'</div>' : '<div class="empty-msg">No encontramos productos con ese criterio. Prueba con otro código o descripción.</div>';
     return;
   }
   let html = '';
@@ -957,6 +1000,8 @@ async function enviarAutomaticamente() {
 }
 
 function limpiarFormulario() {
+  cancelarBusquedaPendiente();
+  udpSmartContext = null;
   state.paciente = ''; state.rut = ''; state.pacienteEmail = ''; state.pacienteWhatsapp = '';
   state.pacienteDireccion = ''; state.obs = ''; state.doctorSel = ''; state.doctorOtro = '';
   state.cart = {}; state.errorMsg = ''; state.search = ''; state.familiaFiltro = 'Todas'; state.marcaFiltro = 'Straumann'; state.consentimiento = false;
@@ -1088,8 +1133,15 @@ document.getElementById('f-search').addEventListener('input', function(e) {
       }
     }
   }
-  renderProductList();
+  cancelarBusquedaPendiente();
+  if (!q) { renderProductList(); return; }
+  const status = document.getElementById('udp-smart-status');
+  status.hidden = false; status.textContent = 'Buscando en el catálogo…';
+  udpSearchTimer = setTimeout(ejecutarBusqueda, 350);
 });
+document.getElementById('udp-smart-search').addEventListener('click', ejecutarBusqueda);
+document.getElementById('f-search').addEventListener('keydown', e => { if(e.key === 'Enter') { e.preventDefault(); ejecutarBusqueda(); } });
+document.getElementById('udp-smart-clear').addEventListener('click', () => { cancelarBusquedaPendiente(); udpSmartContext = null; state.search = ''; document.getElementById('f-search').value = ''; renderProductList(); document.getElementById('f-search').focus(); });
 document.getElementById('btn-vaciar').addEventListener('click', vaciarCarrito);
 document.getElementById('btn-limpiar-form').addEventListener('click', limpiarFormulario);
 document.getElementById('f-consentimiento').addEventListener('change', function (e) { state.consentimiento = e.target.checked; });
@@ -1105,20 +1157,22 @@ function renderFamiliaSelect(){
   familiasDisponibles().forEach(function(f){ opts += '<option value="' + esc(f) + '"' + (state.familiaFiltro===f?' selected':'') + '>' + esc(familiaLabel(f)) + '</option>'; });
   sel.innerHTML = opts;
 }
-document.getElementById('f-familia').addEventListener('change', function(e){ state.familiaFiltro = e.target.value; renderProductList(); });
+document.getElementById('f-familia').addEventListener('change', function(e){ udpSmartContext = null; state.familiaFiltro = e.target.value; ejecutarBusqueda(); });
 
 function renderMarcaToggle(){
-  document.querySelectorAll('.marca-btn').forEach(function(btn){
+  document.querySelectorAll('#marca-toggle .marca-btn[data-marca]').forEach(function(btn){
     btn.classList.toggle('active', btn.getAttribute('data-marca') === state.marcaFiltro);
   });
 }
-document.querySelectorAll('.marca-btn').forEach(function(btn){
+document.querySelectorAll('#marca-toggle .marca-btn[data-marca]').forEach(function(btn){
   btn.addEventListener('click', function(){
+    cancelarBusquedaPendiente();
+    udpSmartContext = null;
     state.marcaFiltro = btn.getAttribute('data-marca');
     state.familiaFiltro = 'Todas';
     renderMarcaToggle();
     renderFamiliaSelect();
-    renderProductList();
+    ejecutarBusqueda();
   });
 });
 renderMarcaToggle();
