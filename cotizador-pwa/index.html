@@ -877,6 +877,22 @@ const SMART_TECH_USERS = new Set(["d4e43b8f-09fe-4dc6-ba3a-7d88df27a0d1","871d25
 let smartOwner=null,smartContext=null,smartMessage="",smartEvidence=[],smartComparison=false;
 function smartCatalogEnabled(){return !!miUserId&&puedeCrearCotizaciones()&&!!globalThis.ProductSearchEngine;}
 function smartEvidenceEnabled(){return smartCatalogEnabled()&&SMART_TECH_USERS.has(miUserId);}
+function smartFollowUpHtml(){
+ if(!smartCatalogEnabled()||!smartContext||!smartMessage)return "";
+ const p=smartContext.plan,m=p.slots||{};
+ const example=p.description==="Membranas de biomateriales"?(m.width===undefined?"Ej.: 20 x 30 mm":"Ej.: Jason o collprotect"):p.description==="Cicatrizadores"?"Ej.: 4,5 de diámetro y 2,5 de altura":p.description.startsWith("Cuerpo")?"Ej.: GM, NGM, HS, BLX o BLC":"Escribe aquí la respuesta";
+ return '<div style="margin:0 0 10px;"><label for="cc-followup-input" style="display:block;font-size:12px;font-weight:600;margin-bottom:5px;">Responder al buscador</label><div style="display:flex;gap:6px;flex-wrap:wrap;"><input id="cc-followup-input" type="text" autocomplete="off" placeholder="'+esc(example)+'" style="flex:1 1 180px;min-width:0;" onkeydown="if(event.key===\'Enter\'){event.preventDefault();smartFollowUpSubmit();}"><button type="button" class="btn-add" style="width:auto;" onclick="smartFollowUpSubmit()">Responder</button></div><p id="cc-followup-error" hidden role="status" style="font-size:12px;color:#991b1b;margin:4px 0 0;"></p></div>';
+}
+function smartFollowUpSubmit(){
+ const field=document.getElementById("cc-followup-input"),error=document.getElementById("cc-followup-error");
+ if(!field||!smartContext||!smartCatalogEnabled())return;
+ const q=field.value.trim().replace(/(\d)\s+por\s+(\d)/gi,"$1 x $2");
+ if(!q)return;
+ if(ProductSearchEngine.followUp(q,smartContext).type==="new"){error.textContent="Escribe solo el dato solicitado. Para otro producto, utiliza el buscador principal.";error.hidden=false;return;}
+ cotComState.busquedaCatalogo=q;
+ const primary=document.getElementById("cc-input-busqueda-catalogo");if(primary)primary.value=q;
+ return cargarProductosCatalogo(true);
+}
 function resetSmartCatalog(){smartContext=null;smartMessage="";smartEvidence=[];smartComparison=false;}
 function clearSmartCatalogSearch(){resetSmartCatalog();cotComState.busquedaCatalogo="";var field=document.getElementById("cc-input-busqueda-catalogo");if(field)field.value="";cargarProductosCatalogo(true);if(field)field.focus();}
 async function smartCatalogRows(term,limit){
@@ -1413,7 +1429,7 @@ function construirResultadosCatalogo() {
     return '<div class="msg-error">⚠️ ' + esc(cotComState.catalogoErrorProductos) + '</div>';
   }
   if (cotComState.productosCatalogo.length === 0) {
-    return '<div class="empty-msg">'+esc(smartCatalogEnabled()&&smartMessage?smartMessage:'Sin productos para este filtro.')+'</div>';
+    return '<div class="empty-msg">'+esc(smartCatalogEnabled()&&smartMessage?smartMessage:'Sin productos para este filtro.')+'</div>'+smartFollowUpHtml();
   }
   var tarjetas = cotComState.productosCatalogo.map(function (p) {
     var yaEnCarrito = cotComState.carrito.some(function (ci) { return ci.producto_id === p.producto_id; });
@@ -1433,7 +1449,7 @@ function construirResultadosCatalogo() {
   } else if (cotComState.catalogoHayMas) {
     cargarMasHtml = '<button type="button" class="btn-outline" style="margin-top:8px;" onclick="cargarProductosCatalogo(false)">Cargar más</button>';
   }
-  return (smartCatalogEnabled()&&smartMessage?'<div style="margin:0 0 8px;padding:8px;border-radius:6px;background:#f0f7f3;font-size:12px;">'+esc(smartMessage)+'</div>':'') + smartComparisonHtml() + tarjetas + cargarMasHtml;
+  return (smartCatalogEnabled()&&smartMessage?'<div style="margin:0 0 8px;padding:8px;border-radius:6px;background:#f0f7f3;font-size:12px;">'+esc(smartMessage)+'</div>':'') + smartFollowUpHtml() + smartComparisonHtml() + tarjetas + cargarMasHtml;
 }
 
 function construirCardProductos() {

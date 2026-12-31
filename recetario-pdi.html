@@ -188,6 +188,11 @@
         <p id="hs-catalog-status" hidden style="font-size:12px;color:#71717a;margin:0 0 8px;"></p>
         <p style="font-size:12px;color:#71717a;margin:0 0 8px">Busca por código, medidas o función. Solo productos del convenio. Confirma referencia y compatibilidad con documentación oficial.</p>
         <p id="udp-smart-status" role="status" aria-live="polite" hidden style="font-size:12px;background:#ecfdf5;color:#065f46;padding:9px;border-radius:6px;margin:0 0 8px"></p>
+        <div id="udp-followup" hidden style="margin:0 0 10px;">
+          <label for="udp-followup-input" style="display:block;font-size:12px;font-weight:600;margin-bottom:5px;">Responder al buscador</label>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;"><input id="udp-followup-input" type="text" autocomplete="off" placeholder="Escribe aquí la respuesta" style="flex:1 1 180px;min-width:0;"><button type="button" id="udp-followup-submit" class="udp-search-btn">Responder</button></div>
+          <p id="udp-followup-error" role="status" hidden style="font-size:12px;color:#991b1b;margin:4px 0 0;"></p>
+        </div>
         <div id="product-list" style="max-height:60vh; overflow-y:auto; padding-right:4px;"></div>
       </div>
     </section>
@@ -274,6 +279,23 @@ function calcularPreviewLocal(familia, precioLista) {
 let udpSmartMasterReady = false, udpSmartContext = null, udpSearchRevision = 0, udpSearchTimer = null;
 function cancelarBusquedaPendiente(){ clearTimeout(udpSearchTimer); udpSearchTimer = null; ++udpSearchRevision; }
 function ejecutarBusqueda(){ cancelarBusquedaPendiente(); return renderProductList(true); }
+function actualizarRespuestaSmart(visible){
+  const box=document.getElementById('udp-followup'),field=document.getElementById('udp-followup-input'),error=document.getElementById('udp-followup-error');
+  box.hidden=!visible;
+  if(!visible){field.value='';error.textContent='';error.hidden=true;return;}
+  const p=udpSmartContext.plan,m=p.slots||{};
+  field.placeholder=p.description==='Membranas de biomateriales'?(m.width===undefined?'Ej.: 20 x 30 mm':'Ej.: Jason o collprotect'):p.description==='Cicatrizadores'?'Ej.: 4,5 de diámetro y 2,5 de altura':p.description.startsWith('Cuerpo')?'Ej.: GM, NGM, HS, BLX o BLC':'Escribe aquí la respuesta';
+}
+async function responderBusquedaSmart(){
+  const field=document.getElementById('udp-followup-input'),error=document.getElementById('udp-followup-error');
+  const q=field.value.trim().replace(/(\d)\s+por\s+(\d)/gi,'$1 x $2');
+  if(!q||!udpSmartContext||!globalThis.ProductSearchEngine)return;
+  const interpretation=ProductSearchEngine.followUp(q,udpSmartContext);
+  if(interpretation.type==='new'){error.textContent='Escribe solo el dato solicitado. Para otro producto, utiliza el buscador principal.';error.hidden=false;return;}
+  error.hidden=true;error.textContent='';field.value='';
+  state.search=q; document.getElementById('f-search').value=q;
+  await ejecutarBusqueda();
+}
 async function cargarCatalogoMaestro() {
   if (!usarCatalogoMaestro) {
     console.info('[catalogoMaestro] Modo embebido forzado por parámetro (?catalogoEmbebido=1).');
@@ -910,6 +932,7 @@ async function renderProductList(smart = false) {
   }
   status.textContent = message;
   status.hidden = !message;
+  actualizarRespuestaSmart(!!(message && udpSmartContext && smart));
   const grouped = agruparPorFamilia(filtered);
   const el = document.getElementById('product-list');
   if (Object.keys(grouped).length === 0) {
@@ -1389,10 +1412,13 @@ document.getElementById('f-search').addEventListener('input', function(e) {
   cancelarBusquedaPendiente();
   if (!q) { renderProductList(); return; }
   const status = document.getElementById('udp-smart-status');
+  actualizarRespuestaSmart(false);
   status.hidden = false; status.textContent = 'Buscando en el catálogo…';
   udpSearchTimer = setTimeout(ejecutarBusqueda, 350);
 });
 document.getElementById('udp-smart-search').addEventListener('click', ejecutarBusqueda);
+document.getElementById('udp-followup-submit').addEventListener('click', responderBusquedaSmart);
+document.getElementById('udp-followup-input').addEventListener('keydown', e => { if(e.key==='Enter'){e.preventDefault();responderBusquedaSmart();} });
 document.getElementById('f-search').addEventListener('keydown', e => { if(e.key === 'Enter') { e.preventDefault(); ejecutarBusqueda(); } });
 document.getElementById('udp-smart-clear').addEventListener('click', () => { cancelarBusquedaPendiente(); udpSmartContext = null; state.search = ''; document.getElementById('f-search').value = ''; renderProductList(); document.getElementById('f-search').focus(); });
 document.getElementById('btn-vaciar').addEventListener('click', vaciarCarrito);
